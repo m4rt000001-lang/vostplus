@@ -14,10 +14,6 @@
   const adminMain = document.getElementById('admin-main');
   if (adminMain) adminMain.classList.remove('hidden');
 
-  const cfg = window.VOST_CONFIG || {};
-  const allCategories = [...(cfg.PRIMARY_CATEGORIES || []), ...(cfg.EXTRA_CATEGORIES || [])];
-  const allFranchises = [...(cfg.PRIMARY_FRANCHISES || []), ...(cfg.EXTRA_FRANCHISES || [])];
-
   // Éléments DOM Formulaire Média
   const mediaForm = document.getElementById('media-form');
   const mediaFormHeading = document.getElementById('media-form-heading');
@@ -31,6 +27,7 @@
   const mediaFeaturedInput = document.getElementById('media-featured');
   const mediaIsNewInput = document.getElementById('media-is-new');
   const mediaSynopsisInput = document.getElementById('media-synopsis');
+  const mediaPlayerNoteInput = document.getElementById('media-player-note');
   const mediaPosterInput = document.getElementById('media-poster-url');
   const mediaBackdropInput = document.getElementById('media-backdrop-url');
   const posterPreview = document.getElementById('poster-preview');
@@ -48,12 +45,31 @@
   const mediaTbody = document.getElementById('admin-media-tbody');
   const mediaCountEl = document.getElementById('admin-media-count');
 
+  // Éléments DOM Bandeau & Taxonomies (Onglet 2)
+  const bannerForm = document.getElementById('banner-settings-form');
+  const bannerEnabledInput = document.getElementById('banner-enabled');
+  const bannerTextInput = document.getElementById('banner-text');
+
+  const addCategoryForm = document.getElementById('add-category-form');
+  const newCategoryNameInput = document.getElementById('new-category-name');
+  const adminCategoriesListEl = document.getElementById('admin-categories-list');
+  const adminCategoriesCountEl = document.getElementById('admin-categories-count');
+
+  const addFranchiseForm = document.getElementById('add-franchise-form');
+  const newFranchiseNameInput = document.getElementById('new-franchise-name');
+  const newFranchiseLogoInput = document.getElementById('new-franchise-logo');
+  const adminFranchisesListEl = document.getElementById('admin-franchises-list');
+  const adminFranchisesCountEl = document.getElementById('admin-franchises-count');
+
+  // Éléments DOM Comptes (Onglet 3)
   const createUserForm = document.getElementById('create-user-form');
   const usersTbody = document.getElementById('admin-users-tbody');
   const usersCountEl = document.getElementById('admin-users-count');
 
   let catalogItems = [];
   let usersList = [];
+  let categoriesList = [];
+  let franchisesList = [];
 
   // ========================================================================
   // ONGLETS
@@ -76,34 +92,47 @@
   // ========================================================================
   // CHECKBOXES CATÉGORIES & FRANCHISES + APERÇUS TMDB
   // ========================================================================
-  function renderTaxonomyPills() {
+  function renderTaxonomyPills(selectedCats = null, selectedFrans = null) {
     const catBox = document.getElementById('admin-categories-box');
     const franBox = document.getElementById('admin-franchises-box');
 
+    const prevCats =
+      selectedCats ||
+      Array.from(document.querySelectorAll('input[name="categories"]:checked')).map((cb) => cb.value);
+    const prevFrans =
+      selectedFrans ||
+      Array.from(document.querySelectorAll('input[name="franchises"]:checked')).map((cb) => cb.value);
+
     if (catBox) {
-      catBox.innerHTML = allCategories
-        .map(
-          (cat) => `
-          <label class="pill-checkbox">
-            <input type="checkbox" name="categories" value="${window.VostUI.escapeHtml(cat)}" />
-            <span>${window.VostUI.escapeHtml(cat)}</span>
-          </label>
-        `
-        )
-        .join('');
+      catBox.innerHTML = categoriesList.length
+        ? categoriesList
+            .map(
+              (cat) => `
+              <label class="pill-checkbox">
+                <input type="checkbox" name="categories" value="${window.VostUI.escapeHtml(cat.name)}" ${prevCats.includes(cat.name) ? 'checked' : ''} />
+                <span>${window.VostUI.escapeHtml(cat.name)}</span>
+              </label>
+            `
+            )
+            .join('')
+        : '<span style="color:var(--text-muted); font-size:0.82rem;">Aucune catégorie créée.</span>';
     }
 
     if (franBox) {
-      franBox.innerHTML = allFranchises
-        .map(
-          (fran) => `
-          <label class="pill-checkbox">
-            <input type="checkbox" name="franchises" value="${window.VostUI.escapeHtml(fran)}" />
-            <span>${window.VostUI.escapeHtml(fran)}</span>
-          </label>
-        `
-        )
-        .join('');
+      franBox.innerHTML = franchisesList.length
+        ? franchisesList
+            .map((fran) => {
+              const logo = window.VostUI.sanitizeImageUrl(fran.logo_url);
+              return `
+                <label class="pill-checkbox">
+                  <input type="checkbox" name="franchises" value="${window.VostUI.escapeHtml(fran.name)}" ${prevFrans.includes(fran.name) ? 'checked' : ''} />
+                  ${logo ? `<img src="${window.VostUI.escapeHtml(logo)}" alt="" class="franchise-logo-mini" />` : ''}
+                  <span>${window.VostUI.escapeHtml(fran.name)}</span>
+                </label>
+              `;
+            })
+            .join('')
+        : '<span style="color:var(--text-muted); font-size:0.82rem;">Aucune franchise créée.</span>';
     }
   }
 
@@ -122,11 +151,20 @@
 
   // ========================================================================
   // GESTION DYNAMIQUE LECTEURS FILM & ÉPISODES SÉRIE
+  // IMPORTANT : désactiver les champs de la section masquée pour éviter
+  // que la validation HTML5 bloque silencieusement le bouton "Enregistrer".
   // ========================================================================
   function toggleSourceMode() {
     const isSerie = mediaTypeSelect.value === 'serie';
     filmSourcesSection.classList.toggle('hidden', isSerie);
     seriesEpisodesSection.classList.toggle('hidden', !isSerie);
+
+    filmSourcesSection.querySelectorAll('input').forEach((inp) => {
+      inp.disabled = isSerie;
+    });
+    seriesEpisodesSection.querySelectorAll('input').forEach((inp) => {
+      inp.disabled = !isSerie;
+    });
   }
 
   mediaTypeSelect.addEventListener('change', toggleSourceMode);
@@ -150,9 +188,11 @@
     const seasonNum = epData.season_number || 1;
     const episodeNum = epData.episode_number || seriesEpisodesList.children.length + 1;
     const epTitle = epData.episode_title || '';
-    const sources = Array.isArray(epData.sources) && epData.sources.length
-      ? epData.sources
-      : [{ server_name: 'Lecteur 1', iframe_url: '' }];
+    const epNote = epData.episode_note || '';
+    const sources =
+      Array.isArray(epData.sources) && epData.sources.length
+        ? epData.sources
+        : [{ server_name: 'Lecteur 1', iframe_url: '' }];
 
     block.innerHTML = `
       <div class="episode-block-header">
@@ -170,6 +210,10 @@
         </div>
         <button type="button" class="btn-danger btn-remove-episode">Supprimer épisode</button>
       </div>
+      <div class="form-group">
+        <label class="form-label">Note / Information lecteur pour cet épisode (optionnel)</label>
+        <input type="text" class="form-input ep-note-input" placeholder="Ex: Nécessite un VPN, VOSTFR incrustée..." value="${window.VostUI.escapeHtml(epNote)}" />
+      </div>
       <div class="dynamic-list ep-sources-list"></div>
       <div>
         <button type="button" class="btn-secondary btn-add-ep-source" style="font-size:0.8rem; padding:6px 12px;">+ Ajouter un lecteur à cet épisode</button>
@@ -184,6 +228,7 @@
     block.querySelector('.btn-add-ep-source').addEventListener('click', () => {
       const nextNum = epSourcesList.children.length + 1;
       epSourcesList.appendChild(createSourceRowElement(`Lecteur ${nextNum}`, ''));
+      toggleSourceMode();
     });
 
     block.querySelector('.btn-remove-episode').addEventListener('click', () => block.remove());
@@ -193,10 +238,12 @@
   btnAddFilmSource.addEventListener('click', () => {
     const nextNum = filmSourcesList.children.length + 1;
     filmSourcesList.appendChild(createSourceRowElement(`Lecteur ${nextNum}`, ''));
+    toggleSourceMode();
   });
 
   btnAddEpisode.addEventListener('click', () => {
     seriesEpisodesList.appendChild(createEpisodeBlockElement());
+    toggleSourceMode();
   });
 
   function resetMediaForm() {
@@ -205,6 +252,7 @@
     mediaYearInput.value = 2026;
     mediaIsNewInput.checked = true;
     mediaFeaturedInput.checked = false;
+    if (mediaPlayerNoteInput) mediaPlayerNoteInput.value = '';
     mediaFormHeading.textContent = 'Ajouter un film ou une série';
     btnCancelEdit.classList.add('hidden');
 
@@ -235,6 +283,18 @@
 
     try {
       const type = mediaTypeSelect.value;
+      const title = mediaTitleInput.value.trim();
+      const releaseYear = Number(mediaYearInput.value);
+      const durationInfo = mediaDurationInput.value.trim();
+      const posterUrl = mediaPosterInput.value.trim();
+
+      if (!title) throw new Error('Le titre est obligatoire.');
+      if (!Number.isInteger(releaseYear) || releaseYear < 1900 || releaseYear > 2100) {
+        throw new Error('Année de sortie invalide (entre 1900 et 2100).');
+      }
+      if (!durationInfo) throw new Error('La durée / info est obligatoire.');
+      if (!posterUrl) throw new Error("L'URL de l'image verticale est obligatoire.");
+
       const categories = Array.from(document.querySelectorAll('input[name="categories"]:checked')).map(
         (cb) => cb.value
       );
@@ -243,13 +303,14 @@
       );
 
       const mediaPayload = {
-        title: mediaTitleInput.value.trim(),
+        title,
         type,
         language: mediaLangSelect.value,
-        release_year: Number(mediaYearInput.value),
-        duration_info: mediaDurationInput.value.trim(),
+        release_year: releaseYear,
+        duration_info: durationInfo,
         synopsis: mediaSynopsisInput.value.trim(),
-        poster_url: mediaPosterInput.value.trim(),
+        player_note: mediaPlayerNoteInput ? mediaPlayerNoteInput.value.trim() : '',
+        poster_url: posterUrl,
         backdrop_url: mediaBackdropInput.value.trim(),
         is_featured: mediaFeaturedInput.checked,
         is_new: mediaIsNewInput.checked,
@@ -267,33 +328,59 @@
               throw new Error(`URL iframe invalide (${url}). Utilisez http:// ou https://.`);
             }
             filmSources.push({ server_name: name, iframe_url: url });
+          } else if (name || url) {
+            throw new Error('Complétez le nom et l’URL de chaque lecteur du film.');
           }
         });
       }
 
       const seriesEpisodes = [];
       if (type === 'serie') {
-        seriesEpisodesList.querySelectorAll('.episode-block').forEach((block) => {
+        const episodeBlocks = seriesEpisodesList.querySelectorAll('.episode-block');
+        episodeBlocks.forEach((block, epIdx) => {
           const season_number = Number(block.querySelector('.ep-season-input').value);
           const episode_number = Number(block.querySelector('.ep-number-input').value);
           const episode_title = block.querySelector('.ep-title-input').value.trim();
-          const sources = [];
+          const episode_note = block.querySelector('.ep-note-input')
+            ? block.querySelector('.ep-note-input').value.trim()
+            : '';
 
+          if (!Number.isInteger(season_number) || season_number < 1) {
+            throw new Error(`Numéro de saison invalide pour le bloc épisode #${epIdx + 1}.`);
+          }
+          if (!Number.isInteger(episode_number) || episode_number < 1) {
+            throw new Error(`Numéro d'épisode invalide pour le bloc épisode #${epIdx + 1}.`);
+          }
+
+          const sources = [];
           block.querySelectorAll('.source-row').forEach((row) => {
             const name = row.querySelector('.source-name-input').value.trim();
             const url = row.querySelector('.source-url-input').value.trim();
             if (name && url) {
               if (!window.VostUI.sanitizeIframeUrl(url)) {
-                throw new Error(`URL iframe invalide (${url}). Utilisez http:// ou https://.`);
+                throw new Error(
+                  `URL iframe invalide (${url}) dans Saison ${season_number} Épisode ${episode_number}. Utilisez http:// ou https://.`
+                );
               }
               sources.push({ server_name: name, iframe_url: url });
+            } else if (name || url) {
+              throw new Error(
+                `Complétez le nom et l'URL de chaque lecteur dans Saison ${season_number} Épisode ${episode_number}.`
+              );
             }
           });
 
-          seriesEpisodes.push({ season_number, episode_number, episode_title, sources });
+          seriesEpisodes.push({
+            season_number,
+            episode_number,
+            episode_title,
+            episode_note,
+            sources
+          });
         });
       }
 
+      const isEdit = Boolean(mediaIdInput.value);
       await window.VostAPI.saveMediaWithSources({
         id: mediaIdInput.value || null,
         mediaPayload,
@@ -303,14 +390,14 @@
 
       window.VostUI.invalidateSearchCache();
       window.VostUI.showToast(
-        mediaIdInput.value ? 'Contenu mis à jour avec succès.' : 'Contenu ajouté au catalogue !',
+        isEdit ? 'Contenu mis à jour avec succès.' : 'Contenu ajouté au catalogue !',
         'success'
       );
 
       resetMediaForm();
       await loadCatalogTable();
     } catch (err) {
-      console.error('Erreur sauvegarde média:', err);
+      console.error('Erreur sauvegarde média (Film/Série) :', err);
       window.VostUI.showToast(err.message || 'Erreur lors de la sauvegarde.', 'error');
     } finally {
       saveBtn.disabled = false;
@@ -373,6 +460,7 @@
           if (mediaIdInput.value === btn.dataset.id) resetMediaForm();
           await loadCatalogTable();
         } catch (err) {
+          console.error('Erreur suppression média :', err);
           window.VostUI.showToast(err.message || 'Erreur lors de la suppression.', 'error');
         }
       });
@@ -392,6 +480,7 @@
     mediaFeaturedInput.checked = Boolean(item.is_featured);
     mediaIsNewInput.checked = Boolean(item.is_new);
     mediaSynopsisInput.value = item.synopsis || '';
+    if (mediaPlayerNoteInput) mediaPlayerNoteInput.value = item.player_note || '';
     mediaPosterInput.value = item.poster_url || '';
     mediaBackdropInput.value = item.backdrop_url || '';
 
@@ -400,17 +489,10 @@
 
     const cats = Array.isArray(item.categories) ? item.categories : [];
     const frans = Array.isArray(item.franchises) ? item.franchises : [];
-
-    document.querySelectorAll('input[name="categories"]').forEach((cb) => {
-      cb.checked = cats.includes(cb.value);
-    });
-    document.querySelectorAll('input[name="franchises"]').forEach((cb) => {
-      cb.checked = frans.includes(cb.value);
-    });
+    renderTaxonomyPills(cats, frans);
 
     mediaFormHeading.textContent = `Modifier : ${item.title}`;
     btnCancelEdit.classList.remove('hidden');
-    toggleSourceMode();
 
     filmSourcesList.innerHTML = '';
     seriesEpisodesList.innerHTML = '';
@@ -430,9 +512,11 @@
         }
       }
     } catch (err) {
+      console.error('Erreur chargement lecteurs existants :', err);
       window.VostUI.showToast('Impossible de charger les lecteurs existants.', 'error');
     }
 
+    toggleSourceMode();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -448,7 +532,209 @@
   }
 
   // ========================================================================
-  // ONGLET 2 : GESTION DES COMPTES UTILISATEURS (PRIVÉ)
+  // ONGLET 2 : BANDEAU HÉROS & GESTION DYNAMIQUE CATÉGORIES / FRANCHISES
+  // ========================================================================
+  async function loadBannerSettings() {
+    try {
+      const val = await window.VostAPI.fetchSetting('hero_banner');
+      if (val && bannerEnabledInput && bannerTextInput) {
+        bannerEnabledInput.checked = Boolean(val.enabled);
+        bannerTextInput.value = val.text || '';
+      }
+    } catch (err) {
+      console.error('Erreur chargement bandeau:', err);
+    }
+  }
+
+  if (bannerForm) {
+    bannerForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btn-save-banner');
+      btn.disabled = true;
+      btn.textContent = 'Enregistrement...';
+      try {
+        await window.VostAPI.saveSetting('hero_banner', {
+          enabled: bannerEnabledInput.checked,
+          text: bannerTextInput.value.trim()
+        });
+        window.VostUI.showToast("Bandeau d'annonce mis à jour.", 'success');
+      } catch (err) {
+        console.error('Erreur sauvegarde bandeau:', err);
+        window.VostUI.showToast(err.message || 'Erreur lors de la sauvegarde du bandeau.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Enregistrer le bandeau';
+      }
+    });
+  }
+
+  function renderAdminCategories() {
+    if (adminCategoriesCountEl) adminCategoriesCountEl.textContent = String(categoriesList.length);
+    if (!adminCategoriesListEl) return;
+
+    if (!categoriesList.length) {
+      adminCategoriesListEl.innerHTML =
+        '<p style="color:var(--text-muted); font-size:0.84rem;">Aucune catégorie.</p>';
+      return;
+    }
+
+    adminCategoriesListEl.innerHTML = categoriesList
+      .map(
+        (cat) => `
+        <div class="taxonomy-item-row" data-cat-id="${window.VostUI.escapeHtml(cat.id)}">
+          <span style="flex:1; font-weight:600; font-size:0.88rem;">${window.VostUI.escapeHtml(cat.name)}</span>
+          <button type="button" class="btn-secondary btn-rename-cat" data-id="${window.VostUI.escapeHtml(cat.id)}" data-name="${window.VostUI.escapeHtml(cat.name)}" style="padding:5px 10px; font-size:0.76rem;">Renommer</button>
+          <button type="button" class="btn-danger btn-delete-cat" data-id="${window.VostUI.escapeHtml(cat.id)}" data-name="${window.VostUI.escapeHtml(cat.name)}" style="padding:5px 10px; font-size:0.76rem;">Supprimer</button>
+        </div>
+      `
+      )
+      .join('');
+
+    adminCategoriesListEl.querySelectorAll('.btn-rename-cat').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextName = window.prompt('Nouveau nom pour la catégorie :', btn.dataset.name);
+        if (!nextName || nextName.trim() === btn.dataset.name) return;
+        try {
+          await window.VostAPI.renameCategory(btn.dataset.id, nextName.trim());
+          window.VostUI.showToast('Catégorie renommée.', 'success');
+          await reloadTaxonomies();
+          await loadCatalogTable();
+        } catch (err) {
+          console.error('Erreur renommage catégorie:', err);
+          window.VostUI.showToast(err.message || 'Erreur lors du renommage.', 'error');
+        }
+      });
+    });
+
+    adminCategoriesListEl.querySelectorAll('.btn-delete-cat').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!window.confirm(`Supprimer la catégorie "${btn.dataset.name}" ? Elle sera retirée des fiches associées.`)) {
+          return;
+        }
+        try {
+          await window.VostAPI.deleteCategory(btn.dataset.id);
+          window.VostUI.showToast('Catégorie supprimée.', 'success');
+          await reloadTaxonomies();
+          await loadCatalogTable();
+        } catch (err) {
+          console.error('Erreur suppression catégorie:', err);
+          window.VostUI.showToast(err.message || 'Erreur lors de la suppression.', 'error');
+        }
+      });
+    });
+  }
+
+  function renderAdminFranchises() {
+    if (adminFranchisesCountEl) adminFranchisesCountEl.textContent = String(franchisesList.length);
+    if (!adminFranchisesListEl) return;
+
+    if (!franchisesList.length) {
+      adminFranchisesListEl.innerHTML =
+        '<p style="color:var(--text-muted); font-size:0.84rem;">Aucune franchise.</p>';
+      return;
+    }
+
+    adminFranchisesListEl.innerHTML = franchisesList
+      .map((fran) => {
+        const logo = window.VostUI.sanitizeImageUrl(fran.logo_url);
+        return `
+          <div class="taxonomy-item-row" data-fran-id="${window.VostUI.escapeHtml(fran.id)}">
+            ${logo ? `<img src="${window.VostUI.escapeHtml(logo)}" alt="" class="franchise-logo-mini" style="width:22px;height:22px;" />` : ''}
+            <span style="flex:1; font-weight:600; font-size:0.88rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${window.VostUI.escapeHtml(fran.name)}</span>
+            <button type="button" class="btn-secondary btn-edit-fran" data-id="${window.VostUI.escapeHtml(fran.id)}" data-name="${window.VostUI.escapeHtml(fran.name)}" data-logo="${window.VostUI.escapeHtml(fran.logo_url || '')}" style="padding:5px 10px; font-size:0.76rem;">Modifier</button>
+            <button type="button" class="btn-danger btn-delete-fran" data-id="${window.VostUI.escapeHtml(fran.id)}" data-name="${window.VostUI.escapeHtml(fran.name)}" style="padding:5px 10px; font-size:0.76rem;">Supprimer</button>
+          </div>
+        `;
+      })
+      .join('');
+
+    adminFranchisesListEl.querySelectorAll('.btn-edit-fran').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextName = window.prompt('Nouveau nom pour la franchise :', btn.dataset.name);
+        if (!nextName || !nextName.trim()) return;
+        const nextLogo = window.prompt(
+          'URL du logo/icône (laissez vide pour aucun) :',
+          btn.dataset.logo || ''
+        );
+        if (nextLogo === null) return;
+        try {
+          await window.VostAPI.updateFranchise(btn.dataset.id, nextName.trim(), nextLogo.trim());
+          window.VostUI.showToast('Franchise mise à jour.', 'success');
+          await reloadTaxonomies();
+          await loadCatalogTable();
+        } catch (err) {
+          console.error('Erreur mise à jour franchise:', err);
+          window.VostUI.showToast(err.message || 'Erreur lors de la mise à jour.', 'error');
+        }
+      });
+    });
+
+    adminFranchisesListEl.querySelectorAll('.btn-delete-fran').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!window.confirm(`Supprimer la franchise "${btn.dataset.name}" ? Elle sera retirée des fiches associées.`)) {
+          return;
+        }
+        try {
+          await window.VostAPI.deleteFranchise(btn.dataset.id);
+          window.VostUI.showToast('Franchise supprimée.', 'success');
+          await reloadTaxonomies();
+          await loadCatalogTable();
+        } catch (err) {
+          console.error('Erreur suppression franchise:', err);
+          window.VostUI.showToast(err.message || 'Erreur lors de la suppression.', 'error');
+        }
+      });
+    });
+  }
+
+  async function reloadTaxonomies() {
+    [categoriesList, franchisesList] = await Promise.all([
+      window.VostAPI.fetchCategories(),
+      window.VostAPI.fetchFranchises()
+    ]);
+    renderTaxonomyPills();
+    renderAdminCategories();
+    renderAdminFranchises();
+  }
+
+  if (addCategoryForm) {
+    addCategoryForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = newCategoryNameInput.value.trim();
+      if (!name) return;
+      try {
+        await window.VostAPI.createCategory(name);
+        newCategoryNameInput.value = '';
+        window.VostUI.showToast(`Catégorie "${name}" ajoutée.`, 'success');
+        await reloadTaxonomies();
+      } catch (err) {
+        console.error('Erreur ajout catégorie:', err);
+        window.VostUI.showToast(err.message || "Erreur lors de l'ajout.", 'error');
+      }
+    });
+  }
+
+  if (addFranchiseForm) {
+    addFranchiseForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = newFranchiseNameInput.value.trim();
+      const logoUrl = newFranchiseLogoInput.value.trim();
+      if (!name) return;
+      try {
+        await window.VostAPI.createFranchise(name, logoUrl);
+        newFranchiseNameInput.value = '';
+        newFranchiseLogoInput.value = '';
+        window.VostUI.showToast(`Franchise "${name}" ajoutée.`, 'success');
+        await reloadTaxonomies();
+      } catch (err) {
+        console.error('Erreur ajout franchise:', err);
+        window.VostUI.showToast(err.message || "Erreur lors de l'ajout.", 'error');
+      }
+    });
+  }
+
+  // ========================================================================
+  // ONGLET 3 : GESTION DES COMPTES UTILISATEURS (PRIVÉ)
   // ========================================================================
   function renderUsersTable() {
     if (usersCountEl) usersCountEl.textContent = String(usersList.length);
@@ -550,7 +836,7 @@
   });
 
   // Initialisation Admin
-  renderTaxonomyPills();
+  await reloadTaxonomies();
   resetMediaForm();
-  await Promise.all([loadCatalogTable(), loadUsersTable()]);
+  await Promise.all([loadCatalogTable(), loadUsersTable(), loadBannerSettings()]);
 })();
