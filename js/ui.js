@@ -45,6 +45,11 @@
     return type === 'serie' ? 'Série' : 'Film';
   }
 
+  function formatRatingAvg(avg) {
+    const num = Number(avg || 0);
+    return Number.isInteger(num) ? num.toFixed(1) : num.toFixed(1);
+  }
+
   function renderMediaCard(item) {
     const safePoster = sanitizeImageUrl(item.poster_url);
     const safeTitle = escapeHtml(item.title);
@@ -52,11 +57,18 @@
     const typeLabel = formatTypeLabel(item.type);
     const safeDuration = escapeHtml(item.duration_info);
     const safeYear = escapeHtml(item.release_year);
+    const ratingCount = Number(item.rating_count || 0);
+    const ratingAvg = Number(item.rating_avg || 0);
+    const ratingBadgeHtml =
+      ratingCount > 0
+        ? `<span class="media-rating-badge" title="${ratingAvg.toFixed(1)}/5 (${ratingCount} vote${ratingCount > 1 ? 's' : ''})">★ ${formatRatingAvg(ratingAvg)}</span>`
+        : '';
 
     return `
       <a href="./watch.html?id=${encodeURIComponent(item.id)}" class="media-card" title="${safeTitle} (${safeLang})">
         <div class="media-poster-wrap">
           <img src="${safePoster}" alt="${safeTitle}" loading="lazy" />
+          ${ratingBadgeHtml}
         </div>
         <div class="media-card-title">${safeTitle} (${safeLang})</div>
         <div class="media-card-meta">
