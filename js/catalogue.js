@@ -9,6 +9,8 @@
 
   const state = {
     allMedia: [],
+    dynamicCategories: [],
+    dynamicFranchises: [],
     types: new Set(),
     languages: new Set(),
     categories: new Set(),
@@ -28,20 +30,10 @@
   if (initLang) state.languages.add(initLang.toUpperCase());
 
   const initCat = urlParams.get('category');
-  if (initCat) {
-    state.categories.add(initCat);
-    if (!(cfg.PRIMARY_CATEGORIES || []).includes(initCat)) {
-      state.showMoreCategories = true;
-    }
-  }
+  if (initCat) state.categories.add(initCat);
 
   const initFranchise = urlParams.get('franchise');
-  if (initFranchise) {
-    state.franchises.add(initFranchise);
-    if (!(cfg.PRIMARY_FRANCHISES || []).includes(initFranchise)) {
-      state.showMoreFranchises = true;
-    }
-  }
+  if (initFranchise) state.franchises.add(initFranchise);
 
   const sortSelect = document.getElementById('sort-select');
   const resetBtn = document.getElementById('btn-reset-filters');
@@ -50,17 +42,25 @@
   const moreCatBtn = document.getElementById('btn-more-categories');
   const moreFranBtn = document.getElementById('btn-more-franchises');
 
-  function getUniqueTaxonomy(primaryList, extraList, field) {
-    const set = new Set([...(primaryList || []), ...(extraList || [])]);
+  function getTaxonomyGroups(dynamicList, mediaField, primaryLimit) {
+    const map = new Map();
+    (dynamicList || []).forEach((item) => {
+      if (item && item.name) {
+        map.set(item.name, { name: item.name, logo_url: item.logo_url || '' });
+      }
+    });
     state.allMedia.forEach((m) => {
-      (m[field] || []).forEach((val) => {
-        if (val) set.add(val);
+      (m[mediaField] || []).forEach((val) => {
+        if (val && !map.has(val)) {
+          map.set(val, { name: val, logo_url: '' });
+        }
       });
     });
-    const all = Array.from(set);
-    const primary = (primaryList || []).filter((x) => set.has(x));
-    const extras = all.filter((x) => !primary.includes(x));
-    return { primary, extras };
+    const all = Array.from(map.values());
+    return {
+      primary: all.slice(0, primaryLimit),
+      extras: all.slice(primaryLimit)
+    };
   }
 
   function countOccurrences(field, value) {
@@ -112,9 +112,9 @@
         .join('');
     }
 
-    // Catégories
+    // Catégories (dynamiques depuis Supabase)
     const catBox = document.getElementById('filter-categories');
-    const catTax = getUniqueTaxonomy(cfg.PRIMARY_CATEGORIES, cfg.EXTRA_CATEGORIES, 'categories');
+    const catTax = getTaxonomyGroups(state.dynamicCategories, 'categories', 8);
     if (catBox) {
       const finalCats = state.showMoreCategories ? [...catTax.primary, ...catTax.extras] : catTax.primary;
 
@@ -123,10 +123,10 @@
           (c) => `
           <label class="filter-option">
             <span class="filter-option-left">
-              <input type="checkbox" data-filter="categories" value="${window.VostUI.escapeHtml(c)}" ${state.categories.has(c) ? 'checked' : ''} />
-              <span>${window.VostUI.escapeHtml(c)}</span>
+              <input type="checkbox" data-filter="categories" value="${window.VostUI.escapeHtml(c.name)}" ${state.categories.has(c.name) ? 'checked' : ''} />
+              <span>${window.VostUI.escapeHtml(c.name)}</span>
             </span>
-            <span class="filter-count">${countOccurrences('categories', c)}</span>
+            <span class="filter-count">${countOccurrences('categories', c.name)}</span>
           </label>
         `
         )
@@ -144,24 +144,26 @@
       }
     }
 
-    // Franchises
+    // Franchises (dynamiques depuis Supabase avec logo optionnel)
     const franBox = document.getElementById('filter-franchises');
-    const franTax = getUniqueTaxonomy(cfg.PRIMARY_FRANCHISES, cfg.EXTRA_FRANCHISES, 'franchises');
+    const franTax = getTaxonomyGroups(state.dynamicFranchises, 'franchises', 6);
     if (franBox) {
       const finalFrans = state.showMoreFranchises ? [...franTax.primary, ...franTax.extras] : franTax.primary;
 
       franBox.innerHTML = finalFrans
-        .map(
-          (f) => `
-          <label class="filter-option">
-            <span class="filter-option-left">
-              <input type="checkbox" data-filter="franchises" value="${window.VostUI.escapeHtml(f)}" ${state.franchises.has(f) ? 'checked' : ''} />
-              <span>${window.VostUI.escapeHtml(f)}</span>
-            </span>
-            <span class="filter-count">${countOccurrences('franchises', f)}</span>
-          </label>
-        `
-        )
+        .map((f) => {
+          const logo = window.VostUI.sanitizeImageUrl(f.logo_url);
+          return `
+            <label class="filter-option">
+              <span class="filter-option-left">
+                <input type="checkbox" data-filter="franchises" value="${window.VostUI.escapeHtml(f.name)}" ${state.franchises.has(f.name) ? 'checked' : ''} />
+                ${logo ? `<img src="${window.VostUI.escapeHtml(logo)}" alt="" class="franchise-logo-mini" />` : ''}
+                <span>${window.VostUI.escapeHtml(f.name)}</span>
+              </span>
+              <span class="filter-count">${countOccurrences('franchises', f.name)}</span>
+            </label>
+          `;
+        })
         .join('');
 
       if (moreFranBtn) {
@@ -346,7 +348,28 @@
   }
 
   try {
-    state.allMedia = await window.VostAPI.fetchPublicMedia();
+    const [media, cats, frans] = await Promise.all([
+      window.VostAPI.fetchPublicMedia(),
+      window.VostAPI.fetchCategories(),
+      window.VostAPI.fetchFranchises()
+    ]);
+    state.allMedia = media;
+    state.dynamicCategories = cats;
+    state.dynamicFranchises = frans;
+
+    if (initCat) {
+      const catGroups = getTaxonomyGroups(state.dynamicCategories, 'categories', 8);
+      if (catGroups.extras.some((c) => c.name === initCat)) {
+        state.showMoreCategories = true;
+      }
+    }
+    if (initFranchise) {
+      const franGroups = getTaxonomyGroups(state.dynamicFranchises, 'franchises', 6);
+      if (franGroups.extras.some((f) => f.name === initFranchise)) {
+        state.showMoreFranchises = true;
+      }
+    }
+
     renderFilterSidebar();
     applyFiltersAndRender();
   } catch (err) {
