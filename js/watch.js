@@ -14,11 +14,29 @@
   const playerRoot = document.getElementById('player-root');
 
   let currentMedia = null;
+  let userRating = null;
   let filmSources = [];
   let episodesList = [];
   let activeSeason = 1;
   let activeEpisodeId = null;
   let activeServerIndex = 0;
+
+  function renderPlayerNoteBanner(notes) {
+    const cleanNotes = (notes || []).map((n) => String(n || '').trim()).filter(Boolean);
+    if (!cleanNotes.length) return '';
+
+    return `
+      <div class="player-note-banner" role="note">
+        <svg class="player-note-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+        </svg>
+        <div class="player-note-content">
+          <span class="player-note-label">Information lecteur :</span>
+          <span>${cleanNotes.map((n) => window.VostUI.escapeHtml(n)).join(' — ')}</span>
+        </div>
+      </div>
+    `;
+  }
 
   function renderMediaHeader(media) {
     document.title = `VOST+ — ${media.title}`;
@@ -46,6 +64,19 @@
       )
       .join('');
 
+    const ratingCount = Number(media.rating_count || 0);
+    const ratingAvg = Number(media.rating_avg || 0);
+    const avgDisplay = ratingCount > 0 ? `${ratingAvg.toFixed(1)}/5` : '—/5';
+    const votesLabel = `${ratingCount} vote${ratingCount > 1 ? 's' : ''}`;
+
+    const starsHtml = [1, 2, 3, 4, 5]
+      .map((star) => {
+        const isUser = userRating && star <= userRating;
+        const isAvg = !userRating && ratingCount > 0 && star <= Math.round(ratingAvg);
+        return `<button type="button" class="star-btn ${isUser ? 'user-voted' : isAvg ? 'active' : ''}" data-star="${star}" aria-label="Noter ${star} étoile${star > 1 ? 's' : ''}">★</button>`;
+      })
+      .join('');
+
     headerContent.innerHTML = `
       <img class="watch-poster" src="${posterUrl}" alt="${window.VostUI.escapeHtml(media.title)}" />
       <div>
@@ -62,8 +93,66 @@
             : ''
         }
         <p class="watch-synopsis">${window.VostUI.escapeHtml(media.synopsis || 'Aucun synopsis renseigné.')}</p>
+
+        <div class="watch-rating-bar">
+          <div class="rating-summary">
+            <span class="rating-summary-star">★</span>
+            <span>${avgDisplay}</span>
+            <span class="rating-votes-count">(${votesLabel})</span>
+          </div>
+          <div class="rating-interactive">
+            <span class="rating-prompt-label">
+              ${
+                currentAuth && currentAuth.isLoggedIn
+                  ? userRating
+                    ? `Votre note : ${userRating}/5`
+                    : 'Noter ce titre :'
+                  : 'Connectez-vous pour noter :'
+              }
+            </span>
+            <div id="star-buttons" class="star-buttons">
+              ${starsHtml}
+            </div>
+          </div>
+        </div>
       </div>
     `;
+
+    const starContainer = document.getElementById('star-buttons');
+    if (starContainer) {
+      const starBtns = starContainer.querySelectorAll('.star-btn');
+
+      starBtns.forEach((btn) => {
+        btn.addEventListener('mouseenter', () => {
+          const val = Number(btn.dataset.star);
+          starBtns.forEach((b) => {
+            b.classList.toggle('hovered', Number(b.dataset.star) <= val);
+          });
+        });
+
+        btn.addEventListener('mouseleave', () => {
+          starBtns.forEach((b) => b.classList.remove('hovered'));
+        });
+
+        btn.addEventListener('click', async () => {
+          if (!currentAuth || !currentAuth.isLoggedIn) {
+            window.VostUI.openLoginModal();
+            return;
+          }
+          const chosen = Number(btn.dataset.star);
+          try {
+            const updatedMedia = await window.VostAPI.upsertUserRating(media.id, chosen);
+            userRating = chosen;
+            if (updatedMedia) currentMedia = updatedMedia;
+            renderMediaHeader(currentMedia);
+            window.VostUI.showToast(`Note enregistrée : ${chosen}/5`, 'success');
+          } catch (err) {
+            console.error('Erreur notation:', err);
+            window.VostUI.showToast(err.message || 'Impossible d’enregistrer votre note.', 'error');
+          }
+        });
+      });
+    }
   }
 
   function renderLockedBox() {
@@ -126,6 +215,8 @@
               )
               .join('')}
           </div>
+
+          ${renderPlayerNoteBanner([currentMedia.player_note])}
 
           <div class="video-frame-container">
             ${
@@ -233,6 +324,8 @@
           }
         </div>
 
+        ${renderPlayerNoteBanner([currentMedia.player_note, activeEp.episode_note])}
+
         <!-- Zone Player 16:9 -->
         <div class="video-frame-container">
           ${
@@ -330,8 +423,18 @@
     }
   }
 
+  async function refreshUserRating() {
+    if (!currentMedia || !currentAuth || !currentAuth.isLoggedIn) {
+      userRating = null;
+      return;
+    }
+    userRating = await window.VostAPI.fetchUserRating(currentMedia.id);
+  }
+
   window.addEventListener('vost:auth-changed', async (e) => {
     currentAuth = e.detail;
+    await refreshUserRating();
+    if (currentMedia) renderMediaHeader(currentMedia);
     await syncPlayerZone(currentAuth);
   });
 
@@ -359,6 +462,7 @@
       return;
     }
 
+    await refreshUserRating();
     renderMediaHeader(currentMedia);
     await syncPlayerZone(currentAuth);
   } catch (err) {
