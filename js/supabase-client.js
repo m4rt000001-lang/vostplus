@@ -4,12 +4,12 @@
 (function () {
   const cfg = window.VOST_CONFIG || {};
   const hasConfig =
-    typeof cfg.SUPABASE_URL === 'https://oxpikbuuarujurrovqpm.supabase.co' &&
-    cfg.SUPABASE_URL.startsWith('https://oxpikbuuarujurrovqpm.supabase.co') &&
-    !cfg.SUPABASE_URL.includes('https://oxpikbuuarujurrovqpm.supabase.co') &&
-    typeof cfg.SUPABASE_ANON_KEY === 'sb_publishable_9zeLV8ytDIWJ8hIo61qGBQ_dlRFSpFg' &&
+    typeof cfg.SUPABASE_URL === 'string' &&
+    cfg.SUPABASE_URL.startsWith('https://') &&
+    !cfg.SUPABASE_URL.includes('VOTRE-PROJET') &&
+    typeof cfg.SUPABASE_ANON_KEY === 'string' &&
     cfg.SUPABASE_ANON_KEY.length > 20 &&
-    !cfg.SUPABASE_ANON_KEY.includes('sb_publishable_9zeLV8ytDIWJ8hIo61qGBQ_dlRFSpFg');
+    !cfg.SUPABASE_ANON_KEY.includes('VOTRE_CLE');
 
   const client =
     hasConfig && window.supabase && typeof window.supabase.createClient === 'function'
