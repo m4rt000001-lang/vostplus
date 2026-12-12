@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VOST+ — Catalogue</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body data-page="catalogue">
+  <header id="site-header" class="site-header solid"></header>
+
+  <main class="page-main">
+    <div class="container">
+      <div class="catalogue-header">
+        <h1 class="page-title">Catalogue</h1>
+        <div class="sort-bar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M6 12h12m-9 6h6"/></svg>
+          <select id="sort-select" class="sort-select" aria-label="Trier le catalogue">
+            <option value="recent">Derniers ajouts</option>
+            <option value="alpha">Alphabétique A-Z</option>
+            <option value="year">Année de sortie</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="catalogue-layout">
+        <!-- Barre latérale gauche : FILTRES -->
+        <aside class="filters-sidebar" aria-label="Filtres du catalogue">
+          <div class="filters-top">
+            <span class="filters-heading">FILTRES</span>
+            <button id="btn-reset-filters" class="btn-reset-filters" type="button">Réinitialiser</button>
+          </div>
+
+          <div class="filter-group">
+            <div class="filter-group-title">TYPE DE MÉDIA</div>
+            <div id="filter-type" class="filter-options"></div>
+          </div>
+
+          <div class="filter-group">
+            <div class="filter-group-title">LANGUE</div>
+            <div id="filter-language" class="filter-options"></div>
+          </div>
+
+          <div class="filter-group">
+            <div class="filter-group-title">CATÉGORIES</div>
+            <div id="filter-categories" class="filter-options"></div>
+            <button id="btn-more-categories" class="btn-more-filters hidden" type="button">+ de détails</button>
+          </div>
+
+          <div class="filter-group">
+            <div class="filter-group-title">FRANCHISES</div>
+            <div id="filter-franchises" class="filter-options"></div>
+            <button id="btn-more-franchises" class="btn-more-filters hidden" type="button">+ de détails</button>
+          </div>
+        </aside>
+
+        <!-- Zone principale droite -->
+        <section aria-label="Résultats du catalogue">
+          <div id="catalogue-grid" class="catalogue-grid"></div>
+          <nav id="pagination-bar" class="pagination-bar hidden" aria-label="Pagination"></nav>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer id="site-footer" class="site-footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./js/config.js"></script>
+  <script src="./js/supabase-client.js"></script>
+  <script src="./js/ui.js"></script>
+  <script src="./js/catalogue.js"></script>
+</body>
+</html>

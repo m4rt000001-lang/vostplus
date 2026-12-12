@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VOST+ — Espace Administrateur</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body data-page="admin">
+  <header id="site-header" class="site-header solid"></header>
+
+  <main id="admin-main" class="page-main hidden">
+    <div class="container">
+      <div class="admin-header-bar">
+        <div>
+          <h1 class="page-title" style="margin-bottom: 4px;">Espace Administrateur</h1>
+          <p style="color: var(--text-secondary); font-size: 0.9rem;">Gérez le catalogue de films et séries, les lecteurs iframe privés et les comptes membres.</p>
+        </div>
+        <a href="./catalogue.html" class="btn-secondary">Voir le catalogue public</a>
+      </div>
+
+      <div class="admin-tabs" role="tablist">
+        <button id="tab-btn-catalog" class="admin-tab-btn active" type="button" data-tab="tab-catalog" role="tab" aria-selected="true">
+          Gestion des Films &amp; Séries
+        </button>
+        <button id="tab-btn-users" class="admin-tab-btn" type="button" data-tab="tab-users" role="tab" aria-selected="false">
+          Création &amp; Gestion des Comptes
+        </button>
+      </div>
+
+      <!-- ONGLET 1 : GESTION DES FILMS & SÉRIES -->
+      <section id="tab-catalog" class="admin-tab-panel">
+        <div class="admin-card">
+          <div class="admin-card-title">
+            <span id="media-form-heading">Ajouter un film ou une série</span>
+            <button id="btn-cancel-edit" class="btn-secondary hidden" type="button">Annuler l'édition</button>
+          </div>
+
+          <form id="media-form" class="dynamic-list">
+            <input type="hidden" id="media-id" value="" />
+
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label class="form-label" for="media-title">Titre *</label>
+                <input id="media-title" class="form-input" type="text" required placeholder="Ex: The Odyssey" />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="media-type">Type *</label>
+                <select id="media-type" class="form-select" required>
+                  <option value="film">Film</option>
+                  <option value="serie">Série</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="media-language">Langue *</label>
+                <select id="media-language" class="form-select" required>
+                  <option value="ENG">English (ENG)</option>
+                  <option value="ESP">Español (ESP)</option>
+                  <option value="FRA">Français (FRA)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label class="form-label" for="media-year">Année de sortie *</label>
+                <input id="media-year" class="form-input" type="number" min="1900" max="2100" required value="2026" />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="media-duration">Durée / Info *</label>
+                <input id="media-duration" class="form-input" type="text" required placeholder="Ex: 2h13 ou 12 épisodes" />
+              </div>
+
+              <div class="form-group" style="justify-content: flex-end; gap: 10px;">
+                <label class="pill-checkbox">
+                  <input id="media-featured" type="checkbox" />
+                  <span>Mettre en avant dans le Héros</span>
+                </label>
+                <label class="pill-checkbox">
+                  <input id="media-is-new" type="checkbox" checked />
+                  <span>Afficher badge NEW</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="media-synopsis">Synopsis</label>
+              <textarea id="media-synopsis" class="form-textarea" placeholder="Résumé complet du film ou de la série..."></textarea>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label" for="media-poster-url">URL Image Verticale (Affiche 2:3 TMDB) *</label>
+                <div class="image-input-row">
+                  <input id="media-poster-url" class="form-input" type="url" required placeholder="https://image.tmdb.org/t/p/w500/..." />
+                  <div id="poster-preview" class="img-preview-box vertical">Aperçu</div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="media-backdrop-url">URL Image Horizontale (Bannière TMDB)</label>
+                <div class="image-input-row">
+                  <input id="media-backdrop-url" class="form-input" type="url" placeholder="https://image.tmdb.org/t/p/original/..." />
+                  <div id="backdrop-preview" class="img-preview-box">Aperçu</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label">Catégories</label>
+                <div id="admin-categories-box" class="checkbox-pills-grid"></div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Franchises</label>
+                <div id="admin-franchises-box" class="checkbox-pills-grid"></div>
+              </div>
+            </div>
+
+            <!-- Zone dynamique Liens Iframe Film -->
+            <div id="film-sources-section" class="admin-card" style="background: var(--bg-elevated); margin: 8px 0 0; padding: 18px;">
+              <div class="admin-card-title" style="margin-bottom: 12px;">
+                <span style="font-size: 0.96rem;">Lecteurs vidéo (Film)</span>
+                <button id="btn-add-film-source" class="btn-secondary" type="button">+ Ajouter un lecteur</button>
+              </div>
+              <div id="film-sources-list" class="dynamic-list"></div>
+            </div>
+
+            <!-- Zone dynamique Saisons & Épisodes Série -->
+            <div id="series-episodes-section" class="admin-card hidden" style="background: var(--bg-elevated); margin: 8px 0 0; padding: 18px;">
+              <div class="admin-card-title" style="margin-bottom: 12px;">
+                <span style="font-size: 0.96rem;">Saisons, Épisodes &amp; Lecteurs (Série)</span>
+                <button id="btn-add-episode" class="btn-secondary" type="button">+ Ajouter un épisode</button>
+              </div>
+              <div id="series-episodes-list" class="dynamic-list"></div>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 8px;">
+              <button id="btn-save-media" class="btn-primary" type="submit">Enregistrer dans le catalogue</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Liste du catalogue existant -->
+        <div class="admin-card">
+          <div class="admin-card-title">
+            <span>Catalogue existant (<span id="admin-media-count">0</span>)</span>
+            <input id="admin-catalog-search" class="form-input" style="max-width: 280px;" type="search" placeholder="Recherche rapide par titre..." />
+          </div>
+
+          <div class="table-responsive">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Affiche</th>
+                  <th>Titre</th>
+                  <th>Type</th>
+                  <th>Langue</th>
+                  <th>Année</th>
+                  <th>Héros</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-media-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ONGLET 2 : CRÉATION & GESTION DES COMPTES -->
+      <section id="tab-users" class="admin-tab-panel hidden">
+        <div class="admin-card">
+          <div class="admin-card-title">
+            <span>Créer un nouveau compte membre (Privé)</span>
+          </div>
+          <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 18px;">
+            L'inscription publique est désactivée. Utilisez ce formulaire pour créer des accès sans interrompre votre session administrateur.
+          </p>
+
+          <form id="create-user-form" class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="new-user-email">Email / Identifiant *</label>
+              <input id="new-user-email" class="form-input" type="email" required placeholder="membre@exemple.com" />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="new-user-password">Mot de passe (min. 6 caractères) *</label>
+              <input id="new-user-password" class="form-input" type="password" minlength="6" required placeholder="••••••••" />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="new-user-name">Nom affiché (optionnel)</label>
+              <input id="new-user-name" class="form-input" type="text" placeholder="Ex: Alex" />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="new-user-role">Rôle *</label>
+              <select id="new-user-role" class="form-select" required>
+                <option value="user">Utilisateur (Membre)</option>
+                <option value="admin">Administrateur</option>
+              </select>
+            </div>
+
+            <div style="grid-column: 1 / -1; display: flex; justify-content: flex-end;">
+              <button id="btn-create-user" class="btn-primary" type="submit">Créer le compte</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="admin-card">
+          <div class="admin-card-title">
+            <span>Comptes existants (<span id="admin-users-count">0</span>)</span>
+          </div>
+          <div class="table-responsive">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Nom</th>
+                  <th>Email</th>
+                  <th>Rôle</th>
+                  <th>Créé le</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-users-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer id="site-footer" class="site-footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./js/config.js"></script>
+  <script src="./js/supabase-client.js"></script>
+  <script src="./js/ui.js"></script>
+  <script src="./js/admin.js"></script>
+</body>
+</html>
