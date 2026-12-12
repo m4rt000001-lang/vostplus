@@ -26,6 +26,9 @@
         <button id="tab-btn-catalog" class="admin-tab-btn active" type="button" data-tab="tab-catalog" role="tab" aria-selected="true">
           Gestion des Films &amp; Séries
         </button>
+        <button id="tab-btn-settings" class="admin-tab-btn" type="button" data-tab="tab-settings" role="tab" aria-selected="false">
+          Catégories, Franchises &amp; Bandeau
+        </button>
         <button id="tab-btn-users" class="admin-tab-btn" type="button" data-tab="tab-users" role="tab" aria-selected="false">
           Création &amp; Gestion des Comptes
         </button>
@@ -92,6 +95,11 @@
             <div class="form-group">
               <label class="form-label" for="media-synopsis">Synopsis</label>
               <textarea id="media-synopsis" class="form-textarea" placeholder="Résumé complet du film ou de la série..."></textarea>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="media-player-note">Note / Information lecteur (optionnel)</label>
+              <input id="media-player-note" class="form-input" type="text" placeholder="Ex: Nécessite un VPN, VOSTFR incrustée, Serveur lent..." />
             </div>
 
             <div class="form-grid-2">
@@ -174,7 +182,58 @@
         </div>
       </section>
 
-      <!-- ONGLET 2 : CRÉATION & GESTION DES COMPTES -->
+      <!-- ONGLET 2 : CATÉGORIES, FRANCHISES & BANDEAU D'ANNONCE -->
+      <section id="tab-settings" class="admin-tab-panel hidden">
+        <!-- Bandeau d'annonce sous le Héros -->
+        <div class="admin-card">
+          <div class="admin-card-title">
+            <span>Bandeau d'information sous le Héros (Page d'accueil)</span>
+          </div>
+          <form id="banner-settings-form" class="dynamic-list">
+            <label class="pill-checkbox" style="width: fit-content;">
+              <input id="banner-enabled" type="checkbox" />
+              <span>Activer le bandeau d'information sur la page d'accueil</span>
+            </label>
+            <div class="form-group">
+              <label class="form-label" for="banner-text">Texte de l'annonce</label>
+              <input id="banner-text" class="form-input" type="text" placeholder="Ex: Nouveaux ajouts chaque vendredi ! Pensez à utiliser Lecteur 2 si besoin." />
+            </div>
+            <div style="display: flex; justify-content: flex-end;">
+              <button id="btn-save-banner" class="btn-primary" type="submit">Enregistrer le bandeau</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Gestion dynamique des Catégories et Franchises -->
+        <div class="taxonomy-grid">
+          <div class="admin-card" style="margin-bottom: 0;">
+            <div class="admin-card-title">
+              <span>Catégories (<span id="admin-categories-count">0</span>)</span>
+            </div>
+            <form id="add-category-form" style="display: flex; gap: 10px;">
+              <input id="new-category-name" class="form-input" type="text" required placeholder="Nouvelle catégorie (ex: Anime)" />
+              <button class="btn-primary" type="submit" style="white-space: nowrap;">+ Ajouter</button>
+            </form>
+            <div id="admin-categories-list" class="taxonomy-list"></div>
+          </div>
+
+          <div class="admin-card" style="margin-bottom: 0;">
+            <div class="admin-card-title">
+              <span>Franchises (<span id="admin-franchises-count">0</span>)</span>
+            </div>
+            <form id="add-franchise-form" class="dynamic-list">
+              <input id="new-franchise-name" class="form-input" type="text" required placeholder="Nom de la franchise (ex: Studio Ghibli)" />
+              <div style="display: flex; gap: 10px;">
+                <input id="new-franchise-logo" class="form-input" type="url" placeholder="URL logo/icône (optionnel, https://...)" />
+                <button class="btn-primary" type="submit" style="white-space: nowrap;">+ Ajouter</button>
+              </div>
+            </form>
+            <div id="admin-franchises-list" class="taxonomy-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ONGLET 3 : CRÉATION & GESTION DES COMPTES -->
       <section id="tab-users" class="admin-tab-panel hidden">
         <div class="admin-card">
           <div class="admin-card-title">
