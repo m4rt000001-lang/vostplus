@@ -122,8 +122,47 @@
     });
   }
 
+  async function setupAnnouncementBanner() {
+    const wrap = document.getElementById('announcement-banner-wrap');
+    const textEl = document.getElementById('announcement-banner-text');
+    const closeBtn = document.getElementById('btn-close-announcement');
+    if (!wrap || !textEl) return;
+
+    try {
+      const banner = await window.VostAPI.fetchSetting('hero_banner');
+      if (!banner || !banner.enabled || !String(banner.text || '').trim()) {
+        wrap.classList.add('hidden');
+        return;
+      }
+
+      const cleanText = String(banner.text).trim();
+      const dismissedText = sessionStorage.getItem('vost_dismissed_banner');
+      if (dismissedText === cleanText) {
+        wrap.classList.add('hidden');
+        return;
+      }
+
+      textEl.textContent = cleanText;
+      wrap.classList.remove('hidden');
+
+      if (closeBtn) {
+        closeBtn.addEventListener('click', () => {
+          wrap.classList.add('hidden');
+          try {
+            sessionStorage.setItem('vost_dismissed_banner', cleanText);
+          } catch (_) {}
+        });
+      }
+    } catch (err) {
+      console.warn('Bandeau accueil ignoré:', err);
+    }
+  }
+
   try {
-    const allMedia = await window.VostAPI.fetchPublicMedia();
+    const [allMedia] = await Promise.all([
+      window.VostAPI.fetchPublicMedia(),
+      setupAnnouncementBanner()
+    ]);
     setupHeroSlider(allMedia);
 
     const films = allMedia.filter((m) => m.type === 'film').slice(0, 14);
