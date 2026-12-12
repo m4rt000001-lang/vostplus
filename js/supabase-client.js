@@ -4,12 +4,12 @@
 (function () {
   const cfg = window.VOST_CONFIG || {};
   const hasConfig =
-    typeof cfg.SUPABASE_URL === 'string' &&
-    cfg.SUPABASE_URL.startsWith('https://') &&
-    !cfg.SUPABASE_URL.includes('VOTRE-PROJET') &&
-    typeof cfg.SUPABASE_ANON_KEY === 'string' &&
+    typeof cfg.SUPABASE_URL === 'https://oxpikbuuarujurrovqpm.supabase.co' &&
+    cfg.SUPABASE_URL.startsWith('https://oxpikbuuarujurrovqpm.supabase.co') &&
+    !cfg.SUPABASE_URL.includes('https://oxpikbuuarujurrovqpm.supabase.co') &&
+    typeof cfg.SUPABASE_ANON_KEY === 'sb_publishable_9zeLV8ytDIWJ8hIo61qGBQ_dlRFSpFg' &&
     cfg.SUPABASE_ANON_KEY.length > 20 &&
-    !cfg.SUPABASE_ANON_KEY.includes('VOTRE_CLE');
+    !cfg.SUPABASE_ANON_KEY.includes('sb_publishable_9zeLV8ytDIWJ8hIo61qGBQ_dlRFSpFg');
 
   const client =
     hasConfig && window.supabase && typeof window.supabase.createClient === 'function'
@@ -109,9 +109,7 @@
 
     const { data, error } = await client
       .from('media')
-      .select(
-        'id, title, type, language, release_year, duration_info, synopsis, poster_url, backdrop_url, is_featured, is_new, categories, franchises, created_at'
-      )
+      .select('*')
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -128,14 +126,186 @@
 
     const { data, error } = await client
       .from('media')
-      .select(
-        'id, title, type, language, release_year, duration_info, synopsis, poster_url, backdrop_url, is_featured, is_new, categories, franchises, created_at'
-      )
+      .select('*')
       .eq('id', id)
       .maybeSingle();
 
     if (error) throw error;
     return data;
+  }
+
+  async function fetchSetting(key) {
+    if (!client) {
+      if (key === 'hero_banner') {
+        return { enabled: false, text: '' };
+      }
+      return null;
+    }
+
+    const { data, error } = await client
+      .from('settings')
+      .select('value')
+      .eq('key', key)
+      .maybeSingle();
+
+    if (error) {
+      console.warn('Lecture paramètre impossible:', error.message);
+      return null;
+    }
+    return data ? data.value : null;
+  }
+
+  async function saveSetting(key, value) {
+    if (!client) throw new Error('Supabase non configuré.');
+    const { error } = await client
+      .from('settings')
+      .upsert({ key, value }, { onConflict: 'key' });
+    if (error) throw error;
+  }
+
+  async function fetchCategories() {
+    const cfg = window.VOST_CONFIG || {};
+    const fallback = [...(cfg.PRIMARY_CATEGORIES || []), ...(cfg.EXTRA_CATEGORIES || [])].map(
+      (name, idx) => ({ id: `local-cat-${idx}`, name, sort_order: idx + 1 })
+    );
+
+    if (!client) return fallback;
+
+    const { data, error } = await client
+      .from('categories')
+      .select('id, name, sort_order, created_at')
+      .order('sort_order', { ascending: true })
+      .order('name', { ascending: true });
+
+    if (error) {
+      console.warn('Chargement catégories fallback:', error.message);
+      return fallback;
+    }
+    return data || [];
+  }
+
+  async function fetchFranchises() {
+    const cfg = window.VOST_CONFIG || {};
+    const fallback = [...(cfg.PRIMARY_FRANCHISES || []), ...(cfg.EXTRA_FRANCHISES || [])].map(
+      (name, idx) => ({ id: `local-fran-${idx}`, name, logo_url: '', sort_order: idx + 1 })
+    );
+
+    if (!client) return fallback;
+
+    const { data, error } = await client
+      .from('franchises')
+      .select('id, name, logo_url, sort_order, created_at')
+      .order('sort_order', { ascending: true })
+      .order('name', { ascending: true });
+
+    if (error) {
+      console.warn('Chargement franchises fallback:', error.message);
+      return fallback;
+    }
+    return data || [];
+  }
+
+  async function createCategory(name) {
+    if (!client) throw new Error('Supabase non configuré.');
+    const clean = String(name || '').trim();
+    if (!clean) throw new Error('Le nom de la catégorie est requis.');
+    const { data, error } = await client
+      .from('categories')
+      .insert({ name: clean })
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async function renameCategory(id, newName) {
+    if (!client) throw new Error('Supabase non configuré.');
+    const { error } = await client.rpc('admin_rename_category', {
+      p_id: id,
+      p_new_name: newName
+    });
+    if (error) throw error;
+  }
+
+  async function deleteCategory(id) {
+    if (!client) throw new Error('Supabase non configuré.');
+    const { error } = await client.rpc('admin_delete_category', { p_id: id });
+    if (error) throw error;
+  }
+
+  async function createFranchise(name, logoUrl = '') {
+    if (!client) throw new Error('Supabase non configuré.');
+    const clean = String(name || '').trim();
+    if (!clean) throw new Error('Le nom de la franchise est requis.');
+    const { data, error } = await client
+      .from('franchises')
+      .insert({ name: clean, logo_url: String(logoUrl || '').trim() })
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async function updateFranchise(id, newName, logoUrl = '') {
+    if (!client) throw new Error('Supabase non configuré.');
+    const { error } = await client.rpc('admin_update_franchise', {
+      p_id: id,
+      p_new_name: newName,
+      p_logo_url: logoUrl || ''
+    });
+    if (error) throw error;
+  }
+
+  async function deleteFranchise(id) {
+    if (!client) throw new Error('Supabase non configuré.');
+    const { error } = await client.rpc('admin_delete_franchise', { p_id: id });
+    if (error) throw error;
+  }
+
+  async function fetchUserRating(mediaId) {
+    if (!client || !mediaId) return null;
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData || !sessionData.session) return null;
+
+    const { data, error } = await client
+      .from('media_ratings')
+      .select('rating')
+      .eq('media_id', mediaId)
+      .eq('user_id', sessionData.session.user.id)
+      .maybeSingle();
+
+    if (error) {
+      console.warn('Lecture note utilisateur impossible:', error.message);
+      return null;
+    }
+    return data ? data.rating : null;
+  }
+
+  async function upsertUserRating(mediaId, rating) {
+    if (!client) throw new Error('Supabase non configuré.');
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData || !sessionData.session) {
+      throw new Error('Vous devez être connecté pour noter ce contenu.');
+    }
+
+    const cleanRating = Number(rating);
+    if (!Number.isInteger(cleanRating) || cleanRating < 1 || cleanRating > 5) {
+      throw new Error('Note invalide (1 à 5 étoiles).');
+    }
+
+    const { error } = await client
+      .from('media_ratings')
+      .upsert(
+        {
+          media_id: mediaId,
+          user_id: sessionData.session.user.id,
+          rating: cleanRating
+        },
+        { onConflict: 'media_id,user_id' }
+      );
+
+    if (error) throw error;
+    return fetchMediaById(mediaId);
   }
 
   /**
@@ -172,7 +342,7 @@
 
     const { data: episodes, error: epErr } = await client
       .from('series_episodes')
-      .select('id, media_id, season_number, episode_number, episode_title')
+      .select('*')
       .eq('media_id', mediaId)
       .order('season_number', { ascending: true })
       .order('episode_number', { ascending: true });
@@ -251,6 +421,18 @@
     }
 
     if (mediaPayload.type === 'serie' && Array.isArray(seriesEpisodes) && seriesEpisodes.length > 0) {
+      // Vérification préalable des doublons Saison/Épisode pour éviter une erreur après suppression
+      const seenKeys = new Set();
+      for (const ep of seriesEpisodes) {
+        const key = `${ep.season_number}-${ep.episode_number}`;
+        if (seenKeys.has(key)) {
+          throw new Error(
+            `Doublon détecté : Saison ${ep.season_number} Épisode ${ep.episode_number} apparaît plusieurs fois.`
+          );
+        }
+        seenKeys.add(key);
+      }
+
       for (const ep of seriesEpisodes) {
         const { data: insertedEp, error: epInsErr } = await client
           .from('series_episodes')
@@ -258,7 +440,8 @@
             media_id: savedMediaId,
             season_number: ep.season_number,
             episode_number: ep.episode_number,
-            episode_title: ep.episode_title || ''
+            episode_title: ep.episode_title || '',
+            episode_note: ep.episode_note || ''
           })
           .select('id')
           .single();
@@ -337,6 +520,18 @@
     fetchMediaById,
     fetchFilmSources,
     fetchSeriesEpisodesWithSources,
+    fetchSetting,
+    saveSetting,
+    fetchCategories,
+    fetchFranchises,
+    createCategory,
+    renameCategory,
+    deleteCategory,
+    createFranchise,
+    updateFranchise,
+    deleteFranchise,
+    fetchUserRating,
+    upsertUserRating,
     saveMediaWithSources,
     deleteMedia,
     fetchProfiles,
