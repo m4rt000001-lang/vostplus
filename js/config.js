@@ -5,8 +5,8 @@
  * ⚠️ N'utilisez JAMAIS la clé service_role ici (uniquement la clé anon/public).
  */
 window.VOST_CONFIG = {
-  SUPABASE_URL: 'https://VOTRE-PROJET.supabase.co',
-  SUPABASE_ANON_KEY: 'VOTRE_CLE_ANON_PUBLIQUE',
+  SUPABASE_URL: 'https://oxpikbuuarujurrovqpm.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_9zeLV8ytDIWJ8hIo61qGBQ_dlRFSpFg',
 
   LANGUAGES: [
     { code: 'ENG', label: 'English (ENG)' },
