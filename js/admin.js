@@ -28,6 +28,10 @@
   const mediaIsNewInput = document.getElementById('media-is-new');
   const mediaSynopsisInput = document.getElementById('media-synopsis');
   const mediaPlayerNoteInput = document.getElementById('media-player-note');
+  const mediaTmdbIdInput = document.getElementById('media-tmdb-id');
+  const mediaTmdbRatingInput = document.getElementById('media-tmdb-rating');
+  const mediaTmdbVotesInput = document.getElementById('media-tmdb-votes');
+  const mediaTmdbReviewInput = document.getElementById('media-tmdb-review');
   const mediaPosterInput = document.getElementById('media-poster-url');
   const mediaBackdropInput = document.getElementById('media-backdrop-url');
   const posterPreview = document.getElementById('poster-preview');
@@ -47,7 +51,6 @@
 
   // Éléments DOM Bandeau & Taxonomies (Onglet 2)
   const bannerForm = document.getElementById('banner-settings-form');
-  const bannerEnabledInput = document.getElementById('banner-enabled');
   const bannerTextInput = document.getElementById('banner-text');
 
   const addCategoryForm = document.getElementById('add-category-form');
@@ -253,6 +256,10 @@
     mediaIsNewInput.checked = true;
     mediaFeaturedInput.checked = false;
     if (mediaPlayerNoteInput) mediaPlayerNoteInput.value = '';
+    if (mediaTmdbIdInput) mediaTmdbIdInput.value = '';
+    if (mediaTmdbRatingInput) mediaTmdbRatingInput.value = '';
+    if (mediaTmdbVotesInput) mediaTmdbVotesInput.value = '';
+    if (mediaTmdbReviewInput) mediaTmdbReviewInput.value = '';
     mediaFormHeading.textContent = 'Ajouter un film ou une série';
     btnCancelEdit.classList.add('hidden');
 
@@ -302,6 +309,23 @@
         (cb) => cb.value
       );
 
+      let tmdbRatingVal = null;
+      if (mediaTmdbRatingInput && mediaTmdbRatingInput.value.trim() !== '') {
+        tmdbRatingVal = Number(mediaTmdbRatingInput.value);
+        if (Number.isNaN(tmdbRatingVal) || tmdbRatingVal < 0 || tmdbRatingVal > 10) {
+          throw new Error('La note TMDB doit être comprise entre 0 et 10.');
+        }
+        tmdbRatingVal = Math.round(tmdbRatingVal * 10) / 10;
+      }
+
+      let tmdbVotesVal = 0;
+      if (mediaTmdbVotesInput && mediaTmdbVotesInput.value.trim() !== '') {
+        tmdbVotesVal = Number(mediaTmdbVotesInput.value);
+        if (!Number.isInteger(tmdbVotesVal) || tmdbVotesVal < 0) {
+          throw new Error('Le nombre de votes TMDB doit être un entier positif.');
+        }
+      }
+
       const mediaPayload = {
         title,
         type,
@@ -310,6 +334,10 @@
         duration_info: durationInfo,
         synopsis: mediaSynopsisInput.value.trim(),
         player_note: mediaPlayerNoteInput ? mediaPlayerNoteInput.value.trim() : '',
+        tmdb_id: mediaTmdbIdInput ? mediaTmdbIdInput.value.trim() : '',
+        tmdb_rating: tmdbRatingVal,
+        tmdb_vote_count: tmdbVotesVal,
+        tmdb_review: mediaTmdbReviewInput ? mediaTmdbReviewInput.value.trim() : '',
         poster_url: posterUrl,
         backdrop_url: mediaBackdropInput.value.trim(),
         is_featured: mediaFeaturedInput.checked,
@@ -481,6 +509,15 @@
     mediaIsNewInput.checked = Boolean(item.is_new);
     mediaSynopsisInput.value = item.synopsis || '';
     if (mediaPlayerNoteInput) mediaPlayerNoteInput.value = item.player_note || '';
+    if (mediaTmdbIdInput) mediaTmdbIdInput.value = item.tmdb_id || '';
+    if (mediaTmdbRatingInput) {
+      mediaTmdbRatingInput.value =
+        item.tmdb_rating !== null && item.tmdb_rating !== undefined ? item.tmdb_rating : '';
+    }
+    if (mediaTmdbVotesInput) {
+      mediaTmdbVotesInput.value = item.tmdb_vote_count ? item.tmdb_vote_count : '';
+    }
+    if (mediaTmdbReviewInput) mediaTmdbReviewInput.value = item.tmdb_review || '';
     mediaPosterInput.value = item.poster_url || '';
     mediaBackdropInput.value = item.backdrop_url || '';
 
@@ -537,8 +574,7 @@
   async function loadBannerSettings() {
     try {
       const val = await window.VostAPI.fetchSetting('hero_banner');
-      if (val && bannerEnabledInput && bannerTextInput) {
-        bannerEnabledInput.checked = Boolean(val.enabled);
+      if (val && bannerTextInput) {
         bannerTextInput.value = val.text || '';
       }
     } catch (err) {
@@ -550,14 +586,20 @@
     bannerForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = document.getElementById('btn-save-banner');
+      const nextText = bannerTextInput.value.trim();
+      if (!nextText) {
+        window.VostUI.showToast('Le texte du bandeau persistant est obligatoire.', 'error');
+        return;
+      }
       btn.disabled = true;
       btn.textContent = 'Enregistrement...';
       try {
         await window.VostAPI.saveSetting('hero_banner', {
-          enabled: bannerEnabledInput.checked,
-          text: bannerTextInput.value.trim()
+          enabled: true,
+          text: nextText
         });
-        window.VostUI.showToast("Bandeau d'annonce mis à jour.", 'success');
+        window.VostUI.renderPersistentBanner(nextText);
+        window.VostUI.showToast('Bandeau persistant mis à jour.', 'success');
       } catch (err) {
         console.error('Erreur sauvegarde bandeau:', err);
         window.VostUI.showToast(err.message || 'Erreur lors de la sauvegarde du bandeau.', 'error');
@@ -740,7 +782,7 @@
     if (usersCountEl) usersCountEl.textContent = String(usersList.length);
 
     if (!usersList.length) {
-      usersTbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:24px;">Aucun compte trouvé.</td></tr>`;
+      usersTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:24px;">Aucun compte trouvé.</td></tr>`;
       return;
     }
 
@@ -750,10 +792,15 @@
       .map((u) => {
         const isSelf = u.id === myId;
         const created = u.created_at ? new Date(u.created_at).toLocaleDateString('fr-FR') : '—';
+        const statusHtml = u.must_set_password
+          ? '<span class="status-pill pending">Mot de passe à définir</span>'
+          : '<span class="status-pill active">Actif</span>';
+
         return `
           <tr>
             <td style="font-weight:600;">${window.VostUI.escapeHtml(u.display_name || '—')} ${isSelf ? '<span style="color:var(--accent); font-size:0.75rem;">(Vous)</span>' : ''}</td>
             <td>${window.VostUI.escapeHtml(u.email)}</td>
+            <td>${statusHtml}</td>
             <td>
               <select class="form-select user-role-select" data-user-id="${window.VostUI.escapeHtml(u.id)}" style="width:auto; padding:5px 10px; font-size:0.8rem;" ${isSelf ? 'disabled' : ''}>
                 <option value="user" ${u.role === 'user' ? 'selected' : ''}>Utilisateur</option>
@@ -765,7 +812,14 @@
               ${
                 isSelf
                   ? '<span style="color:var(--text-muted); font-size:0.78rem;">Session active</span>'
-                  : `<button type="button" class="btn-danger btn-revoke-user" data-id="${window.VostUI.escapeHtml(u.id)}" data-email="${window.VostUI.escapeHtml(u.email)}">Révoquer</button>`
+                  : `<div class="table-actions">
+                       ${
+                         u.must_set_password
+                           ? `<button type="button" class="btn-secondary btn-resend-invite" data-email="${window.VostUI.escapeHtml(u.email)}" style="padding:6px 10px; font-size:0.76rem;">Renvoyer lien</button>`
+                           : ''
+                       }
+                       <button type="button" class="btn-danger btn-revoke-user" data-id="${window.VostUI.escapeHtml(u.id)}" data-email="${window.VostUI.escapeHtml(u.email)}">Révoquer</button>
+                     </div>`
               }
             </td>
           </tr>
@@ -782,6 +836,21 @@
         } catch (err) {
           window.VostUI.showToast(err.message || 'Erreur mise à jour rôle.', 'error');
           await loadUsersTable();
+        }
+      });
+    });
+
+    usersTbody.querySelectorAll('.btn-resend-invite').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const email = btn.dataset.email;
+        btn.disabled = true;
+        try {
+          await window.VostAPI.sendFirstLoginLink(email);
+          window.VostUI.showToast(`Lien de première connexion envoyé à ${email}.`, 'success');
+        } catch (err) {
+          window.VostUI.showToast(err.message || "Erreur lors de l'envoi du lien.", 'error');
+        } finally {
+          btn.disabled = false;
         }
       });
     });
@@ -814,16 +883,23 @@
     e.preventDefault();
     const btn = document.getElementById('btn-create-user');
     const email = document.getElementById('new-user-email').value.trim();
-    const password = document.getElementById('new-user-password').value;
-    const displayName = document.getElementById('new-user-name').value.trim();
-    const role = document.getElementById('new-user-role').value;
 
     btn.disabled = true;
     btn.textContent = 'Création...';
 
     try {
-      await window.VostAPI.createUserAccount({ email, password, role, displayName });
-      window.VostUI.showToast(`Compte créé pour ${email} (${role}).`, 'success');
+      const result = await window.VostAPI.createInvitedUser(email);
+      if (result.emailSent) {
+        window.VostUI.showToast(
+          `Compte créé pour ${email}. Un e-mail pour définir son mot de passe a été envoyé.`,
+          'success'
+        );
+      } else {
+        window.VostUI.showToast(
+          `Compte créé pour ${email}, mais e-mail non envoyé (${result.emailError}). L'utilisateur peut utiliser "Première connexion".`,
+          'info'
+        );
+      }
       createUserForm.reset();
       await loadUsersTable();
     } catch (err) {
@@ -831,7 +907,7 @@
       window.VostUI.showToast(err.message || 'Erreur lors de la création du compte.', 'error');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Créer le compte';
+      btn.textContent = 'Ajouter & envoyer le lien';
     }
   });
 
