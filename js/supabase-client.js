@@ -17,39 +17,103 @@
           auth: {
             persistSession: true,
             autoRefreshToken: true,
-            detectSessionInUrl: false
+            detectSessionInUrl: true
           }
         })
       : null;
+
+  let pendingPasswordSetup = false;
+
+  (function detectRecoveryFromUrl() {
+    try {
+      const hashParams = new URLSearchParams(String(window.location.hash || '').replace(/^#/, ''));
+      const searchParams = new URLSearchParams(window.location.search || '');
+      const urlType = hashParams.get('type') || searchParams.get('type') || '';
+      if (urlType === 'recovery' || urlType === 'invite') {
+        pendingPasswordSetup = true;
+      }
+    } catch (_) {}
+  })();
 
   let cachedAuth = {
     session: null,
     user: null,
     profile: null,
     isLoggedIn: false,
-    isAdmin: false
+    isAdmin: false,
+    needsPasswordSetup: false
   };
+
+  if (client) {
+    client.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        pendingPasswordSetup = true;
+        refreshAuthState().then((freshAuth) => {
+          window.dispatchEvent(new CustomEvent('vost:auth-changed', { detail: freshAuth }));
+          window.dispatchEvent(new CustomEvent('vost:password-setup-required', { detail: freshAuth }));
+        });
+      }
+    });
+  }
+
+  function getAuthRedirectUrl() {
+    try {
+      return new URL('./index.html', window.location.href).href;
+    } catch (_) {
+      return window.location.origin;
+    }
+  }
 
   async function refreshAuthState() {
     if (!client) {
-      cachedAuth = { session: null, user: null, profile: null, isLoggedIn: false, isAdmin: false };
+      cachedAuth = {
+        session: null,
+        user: null,
+        profile: null,
+        isLoggedIn: false,
+        isAdmin: false,
+        needsPasswordSetup: false
+      };
       return cachedAuth;
     }
 
     const { data: sessionData, error: sessionErr } = await client.auth.getSession();
     if (sessionErr || !sessionData || !sessionData.session) {
-      cachedAuth = { session: null, user: null, profile: null, isLoggedIn: false, isAdmin: false };
+      cachedAuth = {
+        session: null,
+        user: null,
+        profile: null,
+        isLoggedIn: false,
+        isAdmin: false,
+        needsPasswordSetup: false
+      };
       return cachedAuth;
     }
 
     const session = sessionData.session;
     const user = session.user;
 
-    const { data: profile } = await client
+    let profile = null;
+    const { data: profFull, error: profErr } = await client
       .from('profiles')
-      .select('id, email, display_name, role, created_at')
+      .select('id, email, display_name, role, must_set_password, created_at')
       .eq('id', user.id)
       .maybeSingle();
+
+    if (profErr) {
+      const { data: profFallback } = await client
+        .from('profiles')
+        .select('id, email, display_name, role, created_at')
+        .eq('id', user.id)
+        .maybeSingle();
+      profile = profFallback || null;
+    } else {
+      profile = profFull || null;
+    }
+
+    const needsPasswordSetup = Boolean(
+      pendingPasswordSetup || (profile && profile.must_set_password)
+    );
 
     cachedAuth = {
       session,
@@ -58,10 +122,12 @@
         id: user.id,
         email: user.email,
         display_name: user.email ? user.email.split('@')[0] : 'Membre',
-        role: 'user'
+        role: 'user',
+        must_set_password: false
       },
       isLoggedIn: true,
-      isAdmin: Boolean(profile && profile.role === 'admin')
+      isAdmin: Boolean(profile && profile.role === 'admin'),
+      needsPasswordSetup
     };
 
     return cachedAuth;
@@ -95,7 +161,15 @@
     if (client) {
       await client.auth.signOut();
     }
-    cachedAuth = { session: null, user: null, profile: null, isLoggedIn: false, isAdmin: false };
+    pendingPasswordSetup = false;
+    cachedAuth = {
+      session: null,
+      user: null,
+      profile: null,
+      isLoggedIn: false,
+      isAdmin: false,
+      needsPasswordSetup: false
+    };
   }
 
   /**
@@ -262,50 +336,113 @@
     if (error) throw error;
   }
 
-  async function fetchUserRating(mediaId) {
+  async function fetchWatchHistory() {
+    if (!client) return [];
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData || !sessionData.session) return [];
+
+    const { data, error } = await client
+      .from('watch_history')
+      .select(`
+        id,
+        media_id,
+        last_episode_id,
+        last_season_number,
+        last_episode_number,
+        last_server_name,
+        watched_seconds,
+        last_watched_at,
+        media:media_id (
+          id,
+          title,
+          type,
+          language,
+          release_year,
+          duration_info,
+          poster_url
+        )
+      `)
+      .eq('user_id', sessionData.session.user.id)
+      .order('last_watched_at', { ascending: false });
+
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function fetchMediaWatchProgress(mediaId) {
     if (!client || !mediaId) return null;
     const { data: sessionData } = await client.auth.getSession();
     if (!sessionData || !sessionData.session) return null;
 
     const { data, error } = await client
-      .from('media_ratings')
-      .select('rating')
-      .eq('media_id', mediaId)
+      .from('watch_history')
+      .select('id, last_episode_id, last_season_number, last_episode_number, last_server_name, watched_seconds, last_watched_at')
       .eq('user_id', sessionData.session.user.id)
+      .eq('media_id', mediaId)
       .maybeSingle();
 
     if (error) {
-      console.warn('Lecture note utilisateur impossible:', error.message);
+      console.warn('Lecture suivi média impossible:', error.message);
       return null;
     }
-    return data ? data.rating : null;
+    return data || null;
   }
 
-  async function upsertUserRating(mediaId, rating) {
+  async function recordWatchActivity({
+    mediaId,
+    episodeId = null,
+    seasonNumber = null,
+    episodeNumber = null,
+    serverName = '',
+    addSeconds = 0
+  }) {
+    if (!client || !mediaId) return;
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData || !sessionData.session) return;
+
+    const { error } = await client.rpc('record_watch_activity', {
+      p_media_id: mediaId,
+      p_episode_id: episodeId || null,
+      p_season_number: seasonNumber || null,
+      p_episode_number: episodeNumber || null,
+      p_server_name: serverName || '',
+      p_add_seconds: Math.max(0, Math.round(Number(addSeconds) || 0))
+    });
+
+    if (error) {
+      console.warn('Enregistrement suivi lecture impossible:', error.message);
+    }
+  }
+
+  async function deleteWatchHistoryEntry(entryId) {
     if (!client) throw new Error('Supabase non configuré.');
     const { data: sessionData } = await client.auth.getSession();
     if (!sessionData || !sessionData.session) {
-      throw new Error('Vous devez être connecté pour noter ce contenu.');
-    }
-
-    const cleanRating = Number(rating);
-    if (!Number.isInteger(cleanRating) || cleanRating < 1 || cleanRating > 5) {
-      throw new Error('Note invalide (1 à 5 étoiles).');
+      throw new Error('Authentification requise.');
     }
 
     const { error } = await client
-      .from('media_ratings')
-      .upsert(
-        {
-          media_id: mediaId,
-          user_id: sessionData.session.user.id,
-          rating: cleanRating
-        },
-        { onConflict: 'media_id,user_id' }
-      );
+      .from('watch_history')
+      .delete()
+      .eq('id', entryId)
+      .eq('user_id', sessionData.session.user.id);
 
     if (error) throw error;
-    return fetchMediaById(mediaId);
+  }
+
+  async function clearWatchHistory() {
+    if (!client) throw new Error('Supabase non configuré.');
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData || !sessionData.session) {
+      throw new Error('Authentification requise.');
+    }
+
+    const { error } = await client
+      .from('watch_history')
+      .delete()
+      .eq('user_id', sessionData.session.user.id);
+
+    if (error) throw error;
   }
 
   /**
@@ -474,22 +611,90 @@
     if (!client) return [];
     const { data, error } = await client
       .from('profiles')
-      .select('id, email, display_name, role, created_at')
+      .select('id, email, display_name, role, must_set_password, created_at')
       .order('created_at', { ascending: false });
-    if (error) throw error;
+    if (error) {
+      const { data: fallbackData, error: fallbackErr } = await client
+        .from('profiles')
+        .select('id, email, display_name, role, created_at')
+        .order('created_at', { ascending: false });
+      if (fallbackErr) throw fallbackErr;
+      return fallbackData || [];
+    }
     return data || [];
   }
 
-  async function createUserAccount({ email, password, role, displayName }) {
+  async function sendFirstLoginLink(email) {
     if (!client) throw new Error('Supabase non configuré.');
-    const { data, error } = await client.rpc('admin_create_user', {
-      p_email: email,
-      p_password: password,
-      p_role: role,
-      p_display_name: displayName || null
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Adresse email invalide.');
+    }
+    const { error } = await client.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: getAuthRedirectUrl()
     });
     if (error) throw error;
-    return data;
+  }
+
+  async function createInvitedUser(email) {
+    if (!client) throw new Error('Supabase non configuré.');
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Adresse email invalide.');
+    }
+
+    const { data, error } = await client.rpc('admin_create_invited_user', {
+      p_email: cleanEmail
+    });
+    if (error) throw error;
+
+    let emailSent = true;
+    let emailError = '';
+    try {
+      await sendFirstLoginLink(cleanEmail);
+    } catch (mailErr) {
+      emailSent = false;
+      emailError = mailErr && mailErr.message ? mailErr.message : 'Envoi e-mail indisponible.';
+    }
+
+    return {
+      user: data,
+      emailSent,
+      emailError
+    };
+  }
+
+  async function completePasswordSetup({ password, displayName }) {
+    if (!client) throw new Error('Supabase non configuré.');
+    const cleanPassword = String(password || '');
+    if (cleanPassword.length < 6) {
+      throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
+    }
+
+    const cleanName = String(displayName || '').trim();
+    const updatePayload = { password: cleanPassword };
+    if (cleanName) {
+      updatePayload.data = { display_name: cleanName };
+    }
+
+    const { error: updErr } = await client.auth.updateUser(updatePayload);
+    if (updErr) throw updErr;
+
+    const { error: rpcErr } = await client.rpc('complete_first_login', {
+      p_display_name: cleanName || null
+    });
+    if (rpcErr) {
+      console.warn('Finalisation profil ignorée:', rpcErr.message);
+    }
+
+    pendingPasswordSetup = false;
+    try {
+      if (window.location.hash && window.history && window.history.replaceState) {
+        window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+      }
+    } catch (_) {}
+
+    return refreshAuthState();
   }
 
   async function updateUserRole(userId, role) {
@@ -530,12 +735,17 @@
     createFranchise,
     updateFranchise,
     deleteFranchise,
-    fetchUserRating,
-    upsertUserRating,
+    fetchWatchHistory,
+    fetchMediaWatchProgress,
+    recordWatchActivity,
+    deleteWatchHistoryEntry,
+    clearWatchHistory,
     saveMediaWithSources,
     deleteMedia,
     fetchProfiles,
-    createUserAccount,
+    createInvitedUser,
+    sendFirstLoginLink,
+    completePasswordSetup,
     updateUserRole,
     deleteUserAccount
   };
