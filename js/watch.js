@@ -14,12 +14,19 @@
   const playerRoot = document.getElementById('player-root');
 
   let currentMedia = null;
-  let userRating = null;
   let filmSources = [];
   let episodesList = [];
   let activeSeason = 1;
   let activeEpisodeId = null;
   let activeServerIndex = 0;
+
+  let watchProgress = null;
+  let hasActivePlayer = false;
+  let totalTrackedSeconds = 0;
+  let pendingWatchSeconds = 0;
+  let lastRecordedContextKey = '';
+  let currentWatchContext = null;
+  let watchTimerId = null;
 
   function renderPlayerNoteBanner(notes) {
     const cleanNotes = (notes || []).map((n) => String(n || '').trim()).filter(Boolean);
@@ -64,18 +71,45 @@
       )
       .join('');
 
-    const ratingCount = Number(media.rating_count || 0);
-    const ratingAvg = Number(media.rating_avg || 0);
-    const avgDisplay = ratingCount > 0 ? `${ratingAvg.toFixed(1)}/5` : '—/5';
-    const votesLabel = `${ratingCount} vote${ratingCount > 1 ? 's' : ''}`;
+    const tmdbHasScore =
+      media.tmdb_rating !== null && media.tmdb_rating !== undefined && media.tmdb_rating !== '';
+    const tmdbScoreNum = tmdbHasScore ? Number(media.tmdb_rating) : null;
+    const tmdbScoreDisplay =
+      tmdbScoreNum !== null && !Number.isNaN(tmdbScoreNum) && tmdbScoreNum > 0
+        ? `${tmdbScoreNum.toFixed(1)}/10`
+        : null;
+    const tmdbVotes = Number(media.tmdb_vote_count || 0);
+    const tmdbVotesLabel =
+      tmdbVotes > 0 ? `(${tmdbVotes.toLocaleString('fr-FR')} vote${tmdbVotes > 1 ? 's' : ''})` : '';
+    const tmdbReview = String(media.tmdb_review || '').trim();
+    const tmdbUrl = window.VostUI.buildTmdbUrl(media.tmdb_id, media.type);
 
-    const starsHtml = [1, 2, 3, 4, 5]
-      .map((star) => {
-        const isUser = userRating && star <= userRating;
-        const isAvg = !userRating && ratingCount > 0 && star <= Math.round(ratingAvg);
-        return `<button type="button" class="star-btn ${isUser ? 'user-voted' : isAvg ? 'active' : ''}" data-star="${star}" aria-label="Noter ${star} étoile${star > 1 ? 's' : ''}">★</button>`;
-      })
-      .join('');
+    const tmdbSectionHtml =
+      tmdbScoreDisplay || tmdbReview || tmdbUrl
+        ? `
+          <div class="watch-tmdb-box">
+            <div class="watch-tmdb-header">
+              <span class="tmdb-pill">TMDB</span>
+              ${
+                tmdbScoreDisplay
+                  ? `<span class="tmdb-score"><span class="rating-summary-star">★</span> ${window.VostUI.escapeHtml(tmdbScoreDisplay)}</span>`
+                  : `<span class="tmdb-score-muted">Données TMDB</span>`
+              }
+              ${tmdbVotesLabel ? `<span class="rating-votes-count">${window.VostUI.escapeHtml(tmdbVotesLabel)}</span>` : ''}
+              ${
+                tmdbUrl
+                  ? `<a href="${window.VostUI.escapeHtml(tmdbUrl)}" target="_blank" rel="noopener noreferrer" class="tmdb-ext-link">Voir sur TMDB ↗</a>`
+                  : ''
+              }
+            </div>
+            ${
+              tmdbReview
+                ? `<blockquote class="tmdb-review-quote">${window.VostUI.escapeHtml(tmdbReview)}</blockquote>`
+                : ''
+            }
+          </div>
+        `
+        : '';
 
     headerContent.innerHTML = `
       <img class="watch-poster" src="${posterUrl}" alt="${window.VostUI.escapeHtml(media.title)}" />
@@ -93,64 +127,79 @@
             : ''
         }
         <p class="watch-synopsis">${window.VostUI.escapeHtml(media.synopsis || 'Aucun synopsis renseigné.')}</p>
-
-        <div class="watch-rating-bar">
-          <div class="rating-summary">
-            <span class="rating-summary-star">★</span>
-            <span>${avgDisplay}</span>
-            <span class="rating-votes-count">(${votesLabel})</span>
-          </div>
-          <div class="rating-interactive">
-            <span class="rating-prompt-label">
-              ${
-                currentAuth && currentAuth.isLoggedIn
-                  ? userRating
-                    ? `Votre note : ${userRating}/5`
-                    : 'Noter ce titre :'
-                  : 'Connectez-vous pour noter :'
-              }
-            </span>
-            <div id="star-buttons" class="star-buttons">
-              ${starsHtml}
-            </div>
-          </div>
-        </div>
+        ${tmdbSectionHtml}
       </div>
     `;
+  }
 
-    const starContainer = document.getElementById('star-buttons');
-    if (starContainer) {
-      const starBtns = starContainer.querySelectorAll('.star-btn');
+  function flushWatchTime(forceKeepalive = false) {
+    if (!currentWatchContext || !currentAuth || !currentAuth.isLoggedIn) return;
+    if (pendingWatchSeconds <= 0) return;
 
-      starBtns.forEach((btn) => {
-        btn.addEventListener('mouseenter', () => {
-          const val = Number(btn.dataset.star);
-          starBtns.forEach((b) => {
-            b.classList.toggle('hovered', Number(b.dataset.star) <= val);
-          });
-        });
+    const addSec = pendingWatchSeconds;
+    pendingWatchSeconds = 0;
 
-        btn.addEventListener('mouseleave', () => {
-          starBtns.forEach((b) => b.classList.remove('hovered'));
-        });
+    if (forceKeepalive && window.VostAPI.recordWatchActivity) {
+      window.VostAPI.recordWatchActivity({
+        ...currentWatchContext,
+        addSeconds: addSec
+      });
+      return;
+    }
 
-        btn.addEventListener('click', async () => {
-          if (!currentAuth || !currentAuth.isLoggedIn) {
-            window.VostUI.openLoginModal();
-            return;
-          }
-          const chosen = Number(btn.dataset.star);
-          try {
-            const updatedMedia = await window.VostAPI.upsertUserRating(media.id, chosen);
-            userRating = chosen;
-            if (updatedMedia) currentMedia = updatedMedia;
-            renderMediaHeader(currentMedia);
-            window.VostUI.showToast(`Note enregistrée : ${chosen}/5`, 'success');
-          } catch (err) {
-            console.error('Erreur notation:', err);
-            window.VostUI.showToast(err.message || 'Impossible d’enregistrer votre note.', 'error');
-          }
-        });
+    window.VostAPI.recordWatchActivity({
+      ...currentWatchContext,
+      addSeconds: addSec
+    });
+  }
+
+  function updateLiveWatchDisplay() {
+    const el = document.getElementById('watch-time-live');
+    if (el) {
+      el.textContent = window.VostUI.formatWatchDuration(totalTrackedSeconds);
+    }
+  }
+
+  function ensureWatchTimerStarted() {
+    if (watchTimerId) return;
+    watchTimerId = setInterval(() => {
+      if (!hasActivePlayer || !currentAuth || !currentAuth.isLoggedIn) return;
+      if (document.visibilityState !== 'visible') return;
+
+      totalTrackedSeconds += 1;
+      pendingWatchSeconds += 1;
+      updateLiveWatchDisplay();
+
+      if (pendingWatchSeconds >= 20) {
+        flushWatchTime(false);
+      }
+    }, 1000);
+  }
+
+  function stopWatchTimer() {
+    flushWatchTime(false);
+    hasActivePlayer = false;
+    currentWatchContext = null;
+    lastRecordedContextKey = '';
+    if (watchTimerId) {
+      clearInterval(watchTimerId);
+      watchTimerId = null;
+    }
+  }
+
+  function syncActiveWatchContext(ctx) {
+    currentWatchContext = ctx;
+    hasActivePlayer = true;
+    ensureWatchTimerStarted();
+
+    const key = `${ctx.mediaId}|${ctx.episodeId || 'film'}|${ctx.serverName || ''}`;
+    if (key !== lastRecordedContextKey) {
+      lastRecordedContextKey = key;
+      const carrySeconds = pendingWatchSeconds;
+      pendingWatchSeconds = 0;
+      window.VostAPI.recordWatchActivity({
+        ...ctx,
+        addSeconds: carrySeconds
       });
     }
   }
@@ -186,6 +235,7 @@
 
     if (currentMedia.type === 'film') {
       if (!filmSources.length) {
+        hasActivePlayer = false;
         playerRoot.innerHTML = `
           <div class="anime-player-shell">
             <div class="empty-state" style="border:none; padding:32px 16px;">
@@ -228,10 +278,22 @@
 
           <div class="player-notice">
             <span>Source active : <strong>${window.VostUI.escapeHtml(activeSource.server_name)}</strong></span>
-            <span>Si un lecteur ne répond pas, sélectionnez un autre serveur ci-dessus.</span>
+            <span>Suivi actif • Temps cumulé : <strong id="watch-time-live">${window.VostUI.formatWatchDuration(totalTrackedSeconds)}</strong> • <a href="./profil.html" style="color:var(--accent); text-decoration:underline;">Mon suivi</a></span>
           </div>
         </div>
       `;
+
+      if (safeIframeSrc) {
+        syncActiveWatchContext({
+          mediaId: currentMedia.id,
+          episodeId: null,
+          seasonNumber: null,
+          episodeNumber: null,
+          serverName: activeSource.server_name
+        });
+      } else {
+        hasActivePlayer = false;
+      }
 
       playerRoot.querySelectorAll('.server-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -244,6 +306,7 @@
 
     // Cas SÉRIE (style Anime-Sama)
     if (!episodesList.length) {
+      hasActivePlayer = false;
       playerRoot.innerHTML = `
         <div class="anime-player-shell">
           <div class="empty-state" style="border:none; padding:32px 16px;">
@@ -337,10 +400,22 @@
 
         <div class="player-notice">
           <span>Saison ${activeSeason} • Épisode ${activeEp.episode_number}${activeSource ? ` • <strong>${window.VostUI.escapeHtml(activeSource.server_name)}</strong>` : ''}</span>
-          <span>Si un lecteur ne répond pas, changez de serveur ci-dessus.</span>
+          <span>Suivi actif • Temps cumulé : <strong id="watch-time-live">${window.VostUI.formatWatchDuration(totalTrackedSeconds)}</strong> • <a href="./profil.html" style="color:var(--accent); text-decoration:underline;">Mon suivi</a></span>
         </div>
       </div>
     `;
+
+    if (safeIframeSrc) {
+      syncActiveWatchContext({
+        mediaId: currentMedia.id,
+        episodeId: activeEp.id,
+        seasonNumber: activeSeason,
+        episodeNumber: activeEp.episode_number,
+        serverName: activeSource ? activeSource.server_name : ''
+      });
+    } else {
+      hasActivePlayer = false;
+    }
 
     // Events Saison / Épisode / Serveur
     playerRoot.querySelectorAll('.season-tab-btn').forEach((btn) => {
@@ -397,6 +472,9 @@
 
     // RÈGLE ABSOLUE : Si déconnecté, zéro requête vers les tables vidéo et zéro DOM lecteur
     if (!authState || !authState.isLoggedIn) {
+      stopWatchTimer();
+      watchProgress = null;
+      totalTrackedSeconds = 0;
       filmSources = [];
       episodesList = [];
       renderLockedBox();
@@ -406,10 +484,35 @@
     playerRoot.innerHTML = `<div class="anime-player-shell" style="text-align:center; padding:36px; color:var(--text-secondary);">Chargement des lecteurs...</div>`;
 
     try {
+      const [sourcesOrEpisodes, progress] = await Promise.all([
+        currentMedia.type === 'film'
+          ? window.VostAPI.fetchFilmSources(currentMedia.id)
+          : window.VostAPI.fetchSeriesEpisodesWithSources(currentMedia.id),
+        window.VostAPI.fetchMediaWatchProgress(currentMedia.id)
+      ]);
+
+      watchProgress = progress;
+      totalTrackedSeconds = progress ? Number(progress.watched_seconds || 0) : 0;
+
       if (currentMedia.type === 'film') {
-        filmSources = await window.VostAPI.fetchFilmSources(currentMedia.id);
+        filmSources = sourcesOrEpisodes;
+        if (progress && progress.last_server_name) {
+          const srvIdx = filmSources.findIndex((s) => s.server_name === progress.last_server_name);
+          if (srvIdx >= 0) activeServerIndex = srvIdx;
+        }
       } else {
-        episodesList = await window.VostAPI.fetchSeriesEpisodesWithSources(currentMedia.id);
+        episodesList = sourcesOrEpisodes;
+        if (progress && progress.last_episode_id) {
+          const matchedEp = episodesList.find((e) => e.id === progress.last_episode_id);
+          if (matchedEp) {
+            activeSeason = matchedEp.season_number;
+            activeEpisodeId = matchedEp.id;
+            if (progress.last_server_name && Array.isArray(matchedEp.sources)) {
+              const srvIdx = matchedEp.sources.findIndex((s) => s.server_name === progress.last_server_name);
+              if (srvIdx >= 0) activeServerIndex = srvIdx;
+            }
+          }
+        }
       }
       renderUnlockedPlayer();
     } catch (err) {
@@ -423,17 +526,18 @@
     }
   }
 
-  async function refreshUserRating() {
-    if (!currentMedia || !currentAuth || !currentAuth.isLoggedIn) {
-      userRating = null;
-      return;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushWatchTime(true);
     }
-    userRating = await window.VostAPI.fetchUserRating(currentMedia.id);
-  }
+  });
+
+  window.addEventListener('pagehide', () => {
+    flushWatchTime(true);
+  });
 
   window.addEventListener('vost:auth-changed', async (e) => {
     currentAuth = e.detail;
-    await refreshUserRating();
     if (currentMedia) renderMediaHeader(currentMedia);
     await syncPlayerZone(currentAuth);
   });
@@ -462,7 +566,6 @@
       return;
     }
 
-    await refreshUserRating();
     renderMediaHeader(currentMedia);
     await syncPlayerZone(currentAuth);
   } catch (err) {
