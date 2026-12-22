@@ -102,6 +102,28 @@
               <input id="media-player-note" class="form-input" type="text" placeholder="Ex: Nécessite un VPN, VOSTFR incrustée, Serveur lent..." />
             </div>
 
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label class="form-label" for="media-tmdb-id">ID ou lien TMDB (optionnel)</label>
+                <input id="media-tmdb-id" class="form-input" type="text" placeholder="Ex: 550 ou https://www.themoviedb.org/movie/550" />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="media-tmdb-rating">Note TMDB /10 (optionnel)</label>
+                <input id="media-tmdb-rating" class="form-input" type="number" step="0.1" min="0" max="10" placeholder="Ex: 8.4" />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="media-tmdb-votes">Nombre de votes TMDB (optionnel)</label>
+                <input id="media-tmdb-votes" class="form-input" type="number" min="0" step="1" placeholder="Ex: 12500" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="media-tmdb-review">Avis / Critique TMDB (saisie manuelle, optionnel)</label>
+              <textarea id="media-tmdb-review" class="form-textarea" style="min-height: 76px;" placeholder="Extrait d'avis ou note TMDB à afficher sur la fiche..."></textarea>
+            </div>
+
             <div class="form-grid-2">
               <div class="form-group">
                 <label class="form-label" for="media-poster-url">URL Image Verticale (Affiche 2:3 TMDB) *</label>
@@ -184,19 +206,18 @@
 
       <!-- ONGLET 2 : CATÉGORIES, FRANCHISES & BANDEAU D'ANNONCE -->
       <section id="tab-settings" class="admin-tab-panel hidden">
-        <!-- Bandeau d'annonce sous le Héros -->
+        <!-- Bandeau fixe persistant non supprimable -->
         <div class="admin-card">
           <div class="admin-card-title">
-            <span>Bandeau d'information sous le Héros (Page d'accueil)</span>
+            <span>Bandeau fixe persistant (Global sur tout le site)</span>
           </div>
+          <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 14px;">
+            Ce bandeau reste affiché en permanence sur toutes les pages du site et ne peut pas être fermé par les visiteurs.
+          </p>
           <form id="banner-settings-form" class="dynamic-list">
-            <label class="pill-checkbox" style="width: fit-content;">
-              <input id="banner-enabled" type="checkbox" />
-              <span>Activer le bandeau d'information sur la page d'accueil</span>
-            </label>
             <div class="form-group">
-              <label class="form-label" for="banner-text">Texte de l'annonce</label>
-              <input id="banner-text" class="form-input" type="text" placeholder="Ex: Nouveaux ajouts chaque vendredi ! Pensez à utiliser Lecteur 2 si besoin." />
+              <label class="form-label" for="banner-text">Texte du bandeau persistant *</label>
+              <input id="banner-text" class="form-input" type="text" required placeholder="Ex: Nouveaux ajouts chaque vendredi ! Pensez à utiliser Lecteur 2 si besoin." />
             </div>
             <div style="display: flex; justify-content: flex-end;">
               <button id="btn-save-banner" class="btn-primary" type="submit">Enregistrer le bandeau</button>
@@ -237,39 +258,19 @@
       <section id="tab-users" class="admin-tab-panel hidden">
         <div class="admin-card">
           <div class="admin-card-title">
-            <span>Créer un nouveau compte membre (Privé)</span>
+            <span>Ajouter un utilisateur par e-mail (Première connexion autonome)</span>
           </div>
           <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 18px;">
-            L'inscription publique est désactivée. Utilisez ce formulaire pour créer des accès sans interrompre votre session administrateur.
+            Saisissez uniquement l'adresse e-mail du membre. Aucun mot de passe n'est défini ici : l'utilisateur recevra un lien Supabase Auth pour choisir son mot de passe lors de sa première connexion, sans interrompre votre session administrateur.
           </p>
 
-          <form id="create-user-form" class="form-grid-2">
-            <div class="form-group">
-              <label class="form-label" for="new-user-email">Email / Identifiant *</label>
+          <form id="create-user-form" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;">
+            <div class="form-group" style="flex: 1; min-width: 260px;">
+              <label class="form-label" for="new-user-email">Adresse e-mail du nouvel utilisateur *</label>
               <input id="new-user-email" class="form-input" type="email" required placeholder="membre@exemple.com" />
             </div>
 
-            <div class="form-group">
-              <label class="form-label" for="new-user-password">Mot de passe (min. 6 caractères) *</label>
-              <input id="new-user-password" class="form-input" type="password" minlength="6" required placeholder="••••••••" />
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="new-user-name">Nom affiché (optionnel)</label>
-              <input id="new-user-name" class="form-input" type="text" placeholder="Ex: Alex" />
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="new-user-role">Rôle *</label>
-              <select id="new-user-role" class="form-select" required>
-                <option value="user">Utilisateur (Membre)</option>
-                <option value="admin">Administrateur</option>
-              </select>
-            </div>
-
-            <div style="grid-column: 1 / -1; display: flex; justify-content: flex-end;">
-              <button id="btn-create-user" class="btn-primary" type="submit">Créer le compte</button>
-            </div>
+            <button id="btn-create-user" class="btn-primary" type="submit" style="white-space: nowrap;">Ajouter &amp; envoyer le lien</button>
           </form>
         </div>
 
@@ -283,6 +284,7 @@
                 <tr>
                   <th>Nom</th>
                   <th>Email</th>
+                  <th>Statut</th>
                   <th>Rôle</th>
                   <th>Créé le</th>
                   <th>Actions</th>
