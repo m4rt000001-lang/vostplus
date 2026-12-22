@@ -377,3 +377,4 @@
     window.VostUI.showToast('Impossible de charger le catalogue.', 'error');
   }
 })();
+
