@@ -45,9 +45,35 @@
     return type === 'serie' ? 'Série' : 'Film';
   }
 
-  function formatRatingAvg(avg) {
-    const num = Number(avg || 0);
-    return Number.isInteger(num) ? num.toFixed(1) : num.toFixed(1);
+  const DEFAULT_BANNER_TEXT =
+    'Bienvenue sur VOST+ — Plateforme privée et éducative de référencement.';
+
+  function formatTmdbRating(val) {
+    const num = Number(val);
+    if (Number.isNaN(num) || num <= 0) return '';
+    return num.toFixed(1);
+  }
+
+  function formatWatchDuration(totalSeconds) {
+    const secs = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    if (secs < 60) return `${secs} sec`;
+    const hours = Math.floor(secs / 3600);
+    const minutes = Math.floor((secs % 3600) / 60);
+    if (hours === 0) return `${minutes} min`;
+    return `${hours}h ${String(minutes).padStart(2, '0')}min`;
+  }
+
+  function buildTmdbUrl(tmdbIdOrUrl, mediaType) {
+    const raw = String(tmdbIdOrUrl || '').trim();
+    if (!raw) return '';
+    if (raw.startsWith('https://') || raw.startsWith('http://')) {
+      return sanitizeIframeUrl(raw);
+    }
+    if (/^\d+$/.test(raw)) {
+      const kind = mediaType === 'serie' ? 'tv' : 'movie';
+      return `https://www.themoviedb.org/${kind}/${raw}`;
+    }
+    return '';
   }
 
   function renderMediaCard(item) {
@@ -57,12 +83,12 @@
     const typeLabel = formatTypeLabel(item.type);
     const safeDuration = escapeHtml(item.duration_info);
     const safeYear = escapeHtml(item.release_year);
-    const ratingCount = Number(item.rating_count || 0);
-    const ratingAvg = Number(item.rating_avg || 0);
-    const ratingBadgeHtml =
-      ratingCount > 0
-        ? `<span class="media-rating-badge" title="${ratingAvg.toFixed(1)}/5 (${ratingCount} vote${ratingCount > 1 ? 's' : ''})">★ ${formatRatingAvg(ratingAvg)}</span>`
-        : '';
+    const hasTmdb = item.tmdb_rating !== null && item.tmdb_rating !== undefined && item.tmdb_rating !== '';
+    const tmdbFormatted = hasTmdb ? formatTmdbRating(item.tmdb_rating) : '';
+    const tmdbVotes = Number(item.tmdb_vote_count || 0);
+    const ratingBadgeHtml = tmdbFormatted
+      ? `<span class="media-rating-badge" title="Note TMDB : ${tmdbFormatted}/10${tmdbVotes > 0 ? ` (${tmdbVotes} votes)` : ''}">TMDB ★ ${tmdbFormatted}</span>`
+      : '';
 
     return `
       <a href="./watch.html?id=${encodeURIComponent(item.id)}" class="media-card" title="${safeTitle} (${safeLang})">
@@ -127,7 +153,54 @@
 
   let searchableMediaCache = null;
 
+  function syncPersistentBannerHeight() {
+    const banner = document.getElementById('persistent-banner');
+    if (!banner) return;
+    const h = banner.getBoundingClientRect().height;
+    if (h > 0) {
+      document.documentElement.style.setProperty('--banner-height', `${Math.ceil(h)}px`);
+    }
+  }
+
+  function renderPersistentBanner(text) {
+    let banner = document.getElementById('persistent-banner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'persistent-banner';
+      banner.className = 'persistent-banner';
+      banner.setAttribute('role', 'region');
+      banner.setAttribute('aria-label', "Bandeau d'information permanent");
+      banner.innerHTML = `
+        <div class="container persistent-banner-inner">
+          <span class="persistent-banner-badge">INFO</span>
+          <p id="persistent-banner-text" class="persistent-banner-text"></p>
+        </div>
+      `;
+      document.body.prepend(banner);
+      window.addEventListener('resize', syncPersistentBannerHeight);
+    }
+
+    const textEl = document.getElementById('persistent-banner-text');
+    if (textEl) {
+      textEl.textContent = String(text || '').trim() || DEFAULT_BANNER_TEXT;
+    }
+    syncPersistentBannerHeight();
+  }
+
+  async function loadPersistentBanner() {
+    renderPersistentBanner(DEFAULT_BANNER_TEXT);
+    try {
+      const bannerData = await window.VostAPI.fetchSetting('hero_banner');
+      if (bannerData && String(bannerData.text || '').trim()) {
+        renderPersistentBanner(String(bannerData.text).trim());
+      }
+    } catch (err) {
+      console.warn('Chargement bandeau persistant ignoré:', err);
+    }
+  }
+
   function renderHeaderAndModals() {
+    renderPersistentBanner(DEFAULT_BANNER_TEXT);
     const currentPage = document.body.dataset.page || '';
     const header = document.getElementById('site-header');
     if (header) {
@@ -223,8 +296,10 @@
         <div class="modal-box">
           <button id="close-login-modal" class="modal-close" type="button" aria-label="Fermer">✕</button>
           <h2 id="login-modal-title" class="modal-title">Connexion Membre</h2>
-          <p class="modal-subtitle">Plateforme privée. Connectez-vous avec les identifiants fournis par l'administrateur.</p>
+          <p id="login-modal-subtitle" class="modal-subtitle">Plateforme privée. Connectez-vous avec les identifiants créés par l'administrateur.</p>
           <div id="login-error-box" class="form-error hidden"></div>
+          <div id="login-success-box" class="form-success hidden"></div>
+
           <form id="login-form" class="dynamic-list">
             <div class="form-group">
               <label class="form-label" for="login-email">Email</label>
@@ -237,10 +312,63 @@
             <button id="login-submit-btn" class="btn-primary" type="submit" style="width:100%; margin-top:6px;">
               Se connecter
             </button>
+            <button id="btn-show-first-login" class="btn-link-subtle" type="button">
+              Première connexion ou mot de passe oublié ? Définir mon mot de passe
+            </button>
+          </form>
+
+          <form id="first-login-request-form" class="dynamic-list hidden">
+            <div class="form-group">
+              <label class="form-label" for="first-login-email">Votre adresse email membre</label>
+              <input id="first-login-email" class="form-input" type="email" required autocomplete="email" placeholder="membre@exemple.com" />
+            </div>
+            <button id="first-login-submit-btn" class="btn-primary" type="submit" style="width:100%; margin-top:6px;">
+              Envoyer le lien par e-mail
+            </button>
+            <button id="btn-back-to-login" class="btn-link-subtle" type="button">
+              ← Retour à la connexion
+            </button>
           </form>
         </div>
       `;
       document.body.appendChild(loginModal);
+    }
+
+    if (!document.getElementById('setup-password-modal')) {
+      const setupModal = document.createElement('div');
+      setupModal.id = 'setup-password-modal';
+      setupModal.className = 'modal-backdrop';
+      setupModal.setAttribute('role', 'dialog');
+      setupModal.setAttribute('aria-modal', 'true');
+      setupModal.setAttribute('aria-labelledby', 'setup-password-title');
+      setupModal.innerHTML = `
+        <div class="modal-box">
+          <h2 id="setup-password-title" class="modal-title">Définir votre mot de passe</h2>
+          <p class="modal-subtitle">Bienvenue sur VOST+. Choisissez votre mot de passe personnel pour finaliser votre première connexion.</p>
+          <div id="setup-password-error" class="form-error hidden"></div>
+          <form id="setup-password-form" class="dynamic-list">
+            <div class="form-group">
+              <label class="form-label" for="setup-display-name">Pseudo affiché (optionnel)</label>
+              <input id="setup-display-name" class="form-input" type="text" placeholder="Ex: Alex" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="setup-password">Nouveau mot de passe (min. 6 caractères) *</label>
+              <input id="setup-password" class="form-input" type="password" minlength="6" required autocomplete="new-password" placeholder="••••••••" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="setup-password-confirm">Confirmer le mot de passe *</label>
+              <input id="setup-password-confirm" class="form-input" type="password" minlength="6" required autocomplete="new-password" placeholder="••••••••" />
+            </div>
+            <button id="setup-password-submit" class="btn-primary" type="submit" style="width:100%; margin-top:6px;">
+              Enregistrer mon mot de passe
+            </button>
+            <button id="setup-password-logout" class="btn-link-subtle" type="button">
+              Se déconnecter
+            </button>
+          </form>
+        </div>
+      `;
+      document.body.appendChild(setupModal);
     }
 
     if (!document.getElementById('legal-modal')) {
@@ -285,6 +413,10 @@
         <div class="dropdown-user-email">${escapeHtml(email)}</div>
         <span class="dropdown-user-role">${authState.isAdmin ? 'Administrateur' : 'Membre'}</span>
       </div>
+      <a href="./profil.html" class="dropdown-item">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span>Mon espace &amp; suivi</span>
+      </a>
       ${
         authState.isAdmin
           ? `<a href="./admin.html" class="dropdown-item">
@@ -314,22 +446,80 @@
     }
   }
 
-  function openLoginModal() {
-    const modal = document.getElementById('login-modal');
+  function switchLoginMode(mode) {
+    const loginForm = document.getElementById('login-form');
+    const reqForm = document.getElementById('first-login-request-form');
+    const titleEl = document.getElementById('login-modal-title');
+    const subEl = document.getElementById('login-modal-subtitle');
     const errBox = document.getElementById('login-error-box');
+    const okBox = document.getElementById('login-success-box');
+
     if (errBox) {
       errBox.classList.add('hidden');
       errBox.textContent = '';
     }
-    if (modal) {
-      modal.classList.add('open');
+    if (okBox) {
+      okBox.classList.add('hidden');
+      okBox.textContent = '';
+    }
+
+    if (mode === 'first-login') {
+      if (loginForm) loginForm.classList.add('hidden');
+      if (reqForm) reqForm.classList.remove('hidden');
+      if (titleEl) titleEl.textContent = 'Première connexion';
+      if (subEl) {
+        subEl.textContent =
+          "Saisissez l'adresse e-mail ajoutée par l'administrateur pour recevoir un lien et choisir votre mot de passe.";
+      }
+      const reqEmail = document.getElementById('first-login-email');
+      if (reqEmail) setTimeout(() => reqEmail.focus(), 60);
+    } else {
+      if (reqForm) reqForm.classList.add('hidden');
+      if (loginForm) loginForm.classList.remove('hidden');
+      if (titleEl) titleEl.textContent = 'Connexion Membre';
+      if (subEl) {
+        subEl.textContent =
+          "Plateforme privée. Connectez-vous avec les identifiants créés par l'administrateur.";
+      }
       const emailInput = document.getElementById('login-email');
       if (emailInput) setTimeout(() => emailInput.focus(), 60);
     }
   }
 
+  function openLoginModal() {
+    const modal = document.getElementById('login-modal');
+    switchLoginMode('login');
+    if (modal) {
+      modal.classList.add('open');
+    }
+  }
+
   function closeLoginModal() {
     const modal = document.getElementById('login-modal');
+    if (modal) modal.classList.remove('open');
+  }
+
+  function openPasswordSetupModal(authState) {
+    const modal = document.getElementById('setup-password-modal');
+    const errBox = document.getElementById('setup-password-error');
+    const nameInput = document.getElementById('setup-display-name');
+    if (errBox) {
+      errBox.classList.add('hidden');
+      errBox.textContent = '';
+    }
+    if (nameInput && authState && authState.profile && authState.profile.display_name) {
+      nameInput.value = authState.profile.display_name;
+    }
+    if (modal) {
+      closeLoginModal();
+      modal.classList.add('open');
+      const pwInput = document.getElementById('setup-password');
+      if (pwInput) setTimeout(() => pwInput.focus(), 80);
+    }
+  }
+
+  function closePasswordSetupModal() {
+    const modal = document.getElementById('setup-password-modal');
     if (modal) modal.classList.remove('open');
   }
 
@@ -448,12 +638,22 @@
     const closeLoginBtn = document.getElementById('close-login-modal');
     const loginModal = document.getElementById('login-modal');
     const loginForm = document.getElementById('login-form');
+    const firstLoginForm = document.getElementById('first-login-request-form');
+    const showFirstLoginBtn = document.getElementById('btn-show-first-login');
+    const backToLoginBtn = document.getElementById('btn-back-to-login');
 
     if (closeLoginBtn) closeLoginBtn.addEventListener('click', closeLoginModal);
     if (loginModal) {
       loginModal.addEventListener('click', (e) => {
         if (e.target === loginModal) closeLoginModal();
       });
+    }
+
+    if (showFirstLoginBtn) {
+      showFirstLoginBtn.addEventListener('click', () => switchLoginMode('first-login'));
+    }
+    if (backToLoginBtn) {
+      backToLoginBtn.addEventListener('click', () => switchLoginMode('login'));
     }
 
     if (loginForm) {
@@ -474,7 +674,11 @@
           updateProfileUI(authState);
           closeLoginModal();
           loginForm.reset();
-          showToast('Connexion réussie ! Bienvenue sur VOST+.', 'success');
+          if (authState.needsPasswordSetup) {
+            openPasswordSetupModal(authState);
+          } else {
+            showToast('Connexion réussie ! Bienvenue sur VOST+.', 'success');
+          }
           window.dispatchEvent(new CustomEvent('vost:auth-changed', { detail: authState }));
         } catch (err) {
           errBox.textContent = err.message || 'Erreur lors de la connexion.';
@@ -485,6 +689,95 @@
         }
       });
     }
+
+    if (firstLoginForm) {
+      firstLoginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('first-login-email').value;
+        const errBox = document.getElementById('login-error-box');
+        const okBox = document.getElementById('login-success-box');
+        const submitBtn = document.getElementById('first-login-submit-btn');
+
+        errBox.classList.add('hidden');
+        okBox.classList.add('hidden');
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Envoi en cours...';
+
+        try {
+          await window.VostAPI.sendFirstLoginLink(email);
+          okBox.textContent =
+            'Lien envoyé ! Consultez votre boîte e-mail et cliquez sur le lien pour définir votre mot de passe.';
+          okBox.classList.remove('hidden');
+          firstLoginForm.reset();
+        } catch (err) {
+          errBox.textContent = err.message || "Impossible d'envoyer le lien par e-mail.";
+          errBox.classList.remove('hidden');
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Envoyer le lien par e-mail';
+        }
+      });
+    }
+
+    // First-login Password Setup Modal
+    const setupForm = document.getElementById('setup-password-form');
+    const setupLogoutBtn = document.getElementById('setup-password-logout');
+
+    if (setupForm) {
+      setupForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const displayName = document.getElementById('setup-display-name').value;
+        const password = document.getElementById('setup-password').value;
+        const confirm = document.getElementById('setup-password-confirm').value;
+        const errBox = document.getElementById('setup-password-error');
+        const submitBtn = document.getElementById('setup-password-submit');
+
+        errBox.classList.add('hidden');
+
+        if (password.length < 6) {
+          errBox.textContent = 'Le mot de passe doit contenir au moins 6 caractères.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (password !== confirm) {
+          errBox.textContent = 'Les deux mots de passe ne correspondent pas.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Enregistrement...';
+
+        try {
+          const freshAuth = await window.VostAPI.completePasswordSetup({ password, displayName });
+          updateProfileUI(freshAuth);
+          closePasswordSetupModal();
+          setupForm.reset();
+          showToast('Mot de passe enregistré ! Bienvenue sur VOST+.', 'success');
+          window.dispatchEvent(new CustomEvent('vost:auth-changed', { detail: freshAuth }));
+        } catch (err) {
+          errBox.textContent = err.message || "Erreur lors de l'enregistrement du mot de passe.";
+          errBox.classList.remove('hidden');
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Enregistrer mon mot de passe';
+        }
+      });
+    }
+
+    if (setupLogoutBtn) {
+      setupLogoutBtn.addEventListener('click', async () => {
+        await window.VostAPI.signOut();
+        const freshAuth = await window.VostAPI.refreshAuthState();
+        updateProfileUI(freshAuth);
+        closePasswordSetupModal();
+        window.dispatchEvent(new CustomEvent('vost:auth-changed', { detail: freshAuth }));
+      });
+    }
+
+    window.addEventListener('vost:password-setup-required', (e) => {
+      openPasswordSetupModal(e.detail);
+    });
 
     // Legal modals
     const legalModal = document.getElementById('legal-modal');
@@ -516,8 +809,14 @@
   async function initCommonUI() {
     renderHeaderAndModals();
     bindHeaderEvents();
-    const authState = await window.VostAPI.refreshAuthState();
+    const [authState] = await Promise.all([
+      window.VostAPI.refreshAuthState(),
+      loadPersistentBanner()
+    ]);
     updateProfileUI(authState);
+    if (authState.isLoggedIn && authState.needsPasswordSetup) {
+      openPasswordSetupModal(authState);
+    }
     return authState;
   }
 
@@ -527,6 +826,11 @@
     sanitizeIframeUrl,
     formatLanguageLabel,
     formatTypeLabel,
+    formatTmdbRating,
+    formatWatchDuration,
+    buildTmdbUrl,
+    renderPersistentBanner,
+    syncPersistentBannerHeight,
     renderMediaCard,
     showToast,
     openLoginModal,
